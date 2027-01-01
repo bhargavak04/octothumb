@@ -1,9 +1,11 @@
 #!/bin/zsh
 # Builds Octothumb.app in this folder, or updates it in Applications if you moved it there. Needs only Apple's Swift compiler.
+#   scripts/build.sh --release   makes build/Octothumb.zip to share, and leaves your own app alone
 set -e
 cd "${0:A:h}/.."
 BUNDLE=Octothumb.app
 [ -d /Applications/Octothumb.app ] && BUNDLE=/Applications/Octothumb.app
+[[ $1 == --release ]] && { BUNDLE=build/Octothumb.app; rm -rf $BUNDLE build/Octothumb.zip }
 APP=$BUNDLE/Contents
 mkdir -p $APP/MacOS $APP/Resources
 cat > $APP/Info.plist <<'P'
@@ -23,9 +25,11 @@ cat > $APP/Info.plist <<'P'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
-plutil -insert OctothumbFolder -string "$PWD" $APP/Info.plist
-cp art/Octothumb.icns art/octothumb.png $APP/Resources/
+# Someone who already has Android in this folder keeps using it. A shared app must not contain this path.
+[[ $1 != --release && -d .sdk ]] && plutil -insert OctothumbFolder -string "$PWD" $APP/Info.plist
+cp art/Octothumb.icns art/octothumb.png controls/freefire.json $APP/Resources/
 swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 -import-objc-header app/shim.h app/*.swift -o $APP/MacOS/Octothumb.new
 mv -f $APP/MacOS/Octothumb.new $APP/MacOS/Octothumb # a running copy keeps its old file
 codesign --force --sign - $BUNDLE
+[[ $1 == --release ]] && ditto -c -k --keepParent $BUNDLE build/Octothumb.zip
 echo "Built $BUNDLE"

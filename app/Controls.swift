@@ -25,11 +25,18 @@ struct Layout: Codable {
     struct Mark: Codable { var name: String; var x, y, width, height: Int; var match: Double; var pattern: [Int]; var menu: Bool? } // menu: seeing it means a menu is open
     var app: String
     var joystick: Stick
+    var noStick: Bool?       // this game has no joystick, so W A S D are free
     var aim: Aim
     var buttons: [Button]
     var scripts: [Script]
     var playingMarks: [Mark] // small patterns that are on screen only while playing
     var itemMark: Mark?      // "Tap to Switch" on the big weapon card: a gloo wall or grenade is in the hand
+
+    // A keymap with nothing on it, for any game.
+    static func blank(_ app: String) -> Layout {
+        Layout(app: app, joystick: .init(x: 250, y: 680, radius: 110, sprintRadius: 200, up: "W", left: "A", down: "S", right: "D", sprint: "Shift"), noStick: true,
+               aim: .init(x: 1205, y: 450, sensitivity: 1, raw: true), buttons: [], scripts: [], playingMarks: [])
+    }
 
     // Brings older and hand-written files into one shape, and keeps every position on the screen.
     mutating func tidy() {
@@ -85,7 +92,7 @@ final class Controls {
     func key(_ key: String, down: Bool) -> Bool {
         let j = layout.joystick
         if down { guard held.insert(key).inserted else { return true } } else { held.remove(key) }
-        if key == j.sprint {
+        if layout.noStick != true, key == j.sprint {
             // One press starts a sprint and the next one ends it. The game's sprint button only listens
             // while standing still; while moving, moveStick() slides the thumb up to it instead.
             if down {
@@ -95,7 +102,7 @@ final class Controls {
             }
             return true
         }
-        if [j.up, j.left, j.down, j.right].contains(key) { moveStick(); return true }
+        if layout.noStick != true, [j.up, j.left, j.down, j.right].contains(key) { moveStick(); return true }
         if let button = layout.buttons.first(where: { $0.key == key }) {
             // With an item in the hand the last gun waits in the big card, not in the small boxes, so a gun key needs another place.
             var button = button

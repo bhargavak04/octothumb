@@ -1,16 +1,23 @@
 import AppKit
 import Combine
 
-// The saved keymaps. Default is controls/freefire.json and is never changed by the app.
-// The player's own are files in controls/mine.
+// The saved keymaps of one game at a time. Free Fire's Default is controls/freefire.json, and every other
+// game's is empty. Neither is ever changed by the app. The player's own are files in controls/mine, and
+// those of other games are in a folder with the game's Android name, such as controls/mine/com.example.game.
 final class Profiles {
     static let original = "Default"
-    let file: URL, folder: URL
-    private let defaults: Layout
-    init(file: URL) throws {
-        self.file = file; folder = file.deletingLastPathComponent().appending(path: "mine")
-        var l = try JSONDecoder().decode(Layout.self, from: Data(contentsOf: file)); l.tidy(); defaults = l
+    private let mine: URL, freeFire: Layout
+    private(set) var app: String
+    init(file: URL, mine: URL? = nil) throws {
+        self.mine = mine ?? file.deletingLastPathComponent().appending(path: "mine")
+        var l = try JSONDecoder().decode(Layout.self, from: Data(contentsOf: file)); l.tidy(); freeFire = l; app = l.app
     }
+    var isFreeFire: Bool { app == freeFire.app }
+    private var folder: URL { isFreeFire ? mine : mine.appending(path: app) }
+    private var defaults: Layout { isFreeFire ? freeFire : .blank(app) }
+    var blank: Layout { var l = Layout.blank(app); l.playingMarks = defaults.playingMarks; l.itemMark = defaults.itemMark; return l }
+    // The name becomes a folder, so only a real Android name will do.
+    func use(_ app: String) -> Bool { guard app.wholeMatch(of: #/[A-Za-z]\w*(\.[A-Za-z]\w*)+/#) != nil else { return false }; self.app = app; return true }
     private func url(_ name: String) -> URL { folder.appending(path: name + ".json") }
     var names: [String] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -27,7 +34,7 @@ final class Profiles {
     }
     func read(_ url: URL) throws -> Layout {
         var l = try JSONDecoder().decode(Layout.self, from: Data(contentsOf: url)); l.tidy()
-        l.playingMarks = defaults.playingMarks; l.app = defaults.app // these belong to the game, not to the player's keys
+        l.playingMarks = defaults.playingMarks; l.itemMark = defaults.itemMark; l.app = defaults.app // these belong to the game, not to the player's keys
         return l
     }
     func load(_ name: String) -> Layout? { name == Self.original ? defaults : try? read(url(name)) }
@@ -91,19 +98,41 @@ final class Editor: ObservableObject {
     init(profiles: Profiles, settings: UserDefaults = .standard) {
         self.profiles = profiles; self.settings = settings
         opacity = settings.object(forKey: "keysOpacity") as? Double ?? 0.45
-        let wanted = settings.string(forKey: "keymap") ?? Profiles.original
+        let wanted = settings.string(forKey: Self.setting(profiles)) ?? Profiles.original
         let found = profiles.load(wanted)
         profile = found == nil ? Profiles.original : wanted
         layout = found ?? profiles.load(Profiles.original)!
         names = profiles.names
     }
 
+    private static func setting(_ p: Profiles) -> String { p.isFreeFire ? "keymap" : "keymap." + p.app }
+    private func remember(_ name: String) { settings.set(name, forKey: Self.setting(profiles)) }
+
+    // Another game came to the front: use the keymap it had last time.
+    func show(app: String) {
+        guard app != profiles.app else { return }
+        dropUnfinished()
+        guard profiles.use(app) else { return }
+        let wanted = settings.string(forKey: Self.setting(profiles)) ?? Profiles.original, found = profiles.load(wanted)
+        open(found ?? profiles.load(Profiles.original)!, found == nil ? Profiles.original : wanted)
+    }
+    var app: String { profiles.app }
+    var isFreeFire: Bool { profiles.isFreeFire }
+    var gameName: String {
+        if isFreeFire { return "Free Fire MAX" }
+        let parts = app.split(separator: ".").map(String.init), dull = ["android", "app", "apps", "game", "games", "main", "mobile"]
+        return (parts.dropFirst().last { !dull.contains($0.lowercased()) } ?? app).capitalized
+    }
+    var hasStick: Bool { layout.noStick != true }
+    // Nothing is mapped yet, so keys should simply type.
+    var isEmpty: Bool { layout.buttons.isEmpty && !hasStick }
+
     var button: Layout.Button? { picked.flatMap { $0 >= Self.first && $0 - Self.first < layout.buttons.count ? layout.buttons[$0 - Self.first] : nil } }
     var canUndo: Bool { !past.isEmpty }
     var lockKey: String { layout.aim.lockKey ?? "`" }
     func uses(_ key: String) -> Bool { (0..<Self.first + layout.buttons.count).contains { self.key($0) == key } }
     func name(_ i: Int) -> String { i < Self.aim ? Self.moves[i].name : i == Self.aim ? "Aim" : layout.buttons[i - Self.first].name }
-    func key(_ i: Int) -> String { i < Self.aim ? layout.joystick[keyPath: Self.moves[i].key] : i == Self.aim ? lockKey : layout.buttons[i - Self.first].key }
+    func key(_ i: Int) -> String { i < Self.aim ? (hasStick ? layout.joystick[keyPath: Self.moves[i].key] : "") : i == Self.aim ? lockKey : layout.buttons[i - Self.first].key }
 
     func start(_ on: Bool) { dropUnfinished(); picked = nil; placing = nil; addingSpot = false; note = nil; editing = on }
 
@@ -135,7 +164,7 @@ final class Editor: ObservableObject {
     }
     private func write() {
         do { try profiles.save(layout, as: profile) } catch { note = "Could not save: \(error.localizedDescription)" }
-        names = profiles.names; settings.set(profile, forKey: "keymap")
+        names = profiles.names; remember(profile)
     }
     func dropUnfinished() {
         guard layout.buttons.contains(where: { $0.key == Self.unset }) else { return }
@@ -198,14 +227,15 @@ final class Editor: ObservableObject {
 
     private func open(_ l: Layout, _ name: String) {
         layout = l; profile = name; past = []; picked = nil; placing = nil; note = nil
-        names = profiles.names; settings.set(name, forKey: "keymap"); onChange?(l)
+        names = profiles.names; remember(name); onChange?(l)
     }
     func choose(_ name: String) { dropUnfinished(); if let l = profiles.load(name) { open(l, name) } else { note = "Could not read \(name)" } }
     func copyProfile() { dropUnfinished(); let l = layout, name = profiles.free(profile == Profiles.original ? "My keys" : profile + " copy"); profile = name; write(); open(l, name) }
+    func newProfile() { dropUnfinished(); let l = profiles.blank, name = profiles.free("New keymap"); layout = l; profile = name; write(); open(l, name) }
     func renameProfile(_ wanted: String) {
         guard profile != Profiles.original, wanted != profile else { return }
         let new = profiles.free(wanted, except: profile)
-        do { try profiles.rename(profile, to: new); profile = new; names = profiles.names; settings.set(new, forKey: "keymap") } catch { note = "Could not rename it: \(error.localizedDescription)" }
+        do { try profiles.rename(profile, to: new); profile = new; names = profiles.names; remember(new) } catch { note = "Could not rename it: \(error.localizedDescription)" }
     }
     func deleteProfile() {
         guard profile != Profiles.original else { return }

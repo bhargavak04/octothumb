@@ -1,10 +1,21 @@
 # Octothumb
 
 Plays Android games on a Mac with keyboard and mouse. Made first for Free Fire MAX.
-Early version, for this Mac only: it needs Apple silicon, macOS 14 or newer, and the Android files in `.sdk`.
+Early version, tested on one Mac so far (M4, 16 GB, macOS 27). It is not made by or connected to Google or Garena.
 
-Open `Octothumb.app`. You can move it to Applications; keep the octothumb folder where it is. It starts Android, then Free Fire.
-The first time, and after every rebuild, macOS asks if it may use the Downloads folder. Click Allow, or Android can't start.
+## Install
+
+You need a Mac with Apple silicon, macOS 14 or newer, and about 20 GB of free space. 16 GB of memory is best.
+
+1. Download `Octothumb.zip`, open it, and move Octothumb to Applications. Or build it yourself: `scripts/build.sh`.
+2. Open it. If macOS says it can't check the app, open System Settings > Privacy & Security and click Open Anyway. The app has no paid Apple signature yet.
+3. Read Google's terms, and if you accept them, click Download Android. It is 2.3 GB, once. You can quit half way; it goes on where it stopped.
+4. The Play Store opens on Free Fire MAX. Sign in with your Google account and install it.
+
+Google's terms say these Android files are meant for developing apps. Octothumb doesn't contain them: each person downloads them from Google and decides for themselves.
+Android, your games and your keymaps are in `~/Library/Application Support/Octothumb`. Deleting that folder removes everything, including game logins.
+
+## Free Fire keys
 
 | Key | Does |
 |---|---|
@@ -29,6 +40,15 @@ The first time, and after every rebuild, macOS asks if it may use the Downloads 
 When a menu covers the middle of the screen, the mouse is freed so you can click. It locks again when the menu closes.
 Esc closes most menus. If a menu isn't noticed, press `` ` ``, or make its key an "Open a menu" key in the editor.
 
+## Other games and Android
+
+- **Play Store** (⌘P): install any game. **Android Settings** (⌘,). **Home** (⇧⌘H): swipe up there for all apps. **Free Fire** (⌘G).
+- **Each game has its own keymaps.** Octothumb sees which game is in front and uses the keymap that game had last time.
+- A new game starts with no keys. Press ⌘E and add taps, swipes, a W A S D joystick, or scripts.
+- The keys you mapped work all the time in those games, and the others type as usual. ⌘J turns game keys off for a moment, for a chat say.
+- Automatic mouse lock knows only Free Fire's buttons. In another shooting game, press `` ` `` to lock and release the mouse.
+- Some games refuse emulators, and bank apps often do. Octothumb never hides what it is. Games made for an upright phone are not tested.
+
 ## Your own keys
 
 Press ⌘E, with the button you want visible in the game. Every change is saved at once, and ⌘Z undoes it.
@@ -48,7 +68,7 @@ Press ⌘E, with the button you want visible in the game. Every change is saved 
 Kinds: tap, hold, repeated tap, fire and aim, free look, open a menu, swipe, zoom in, zoom out, script.
 
 **Keymaps:** the Default keymap never changes. Your first edit makes a copy called "My keys".
-Duplicate, rename, reset, import or export keymaps from the "…" menu. They are files in `controls/mine`.
+Start an empty one, duplicate, rename, reset, import or export keymaps from the "…" menu. They are files in `controls/mine`, in Octothumb's folder.
 
 ## Scripts
 
@@ -64,7 +84,8 @@ Garena may treat scripts that give an edge in a match as cheating. Check its rul
 
 ## For developers
 
-- `scripts/build.sh` builds the app. `scripts/test.sh` checks the controls without Android.
-- `app/`: `Emulator` starts Android, `GRPC` and `Protobuf` talk to it, `ScreenView` draws, `Controls` turns keys into fingers,
+- `scripts/build.sh` builds the app, and with `--release` a zip to share. `scripts/test.sh` checks everything that works without Android.
+- To keep Android somewhere else, set `OCTOTHUMB_HOME` to a folder.
+- `app/`: `Home` knows where everything is, `Setup` downloads Android, `Emulator` starts it, `GRPC` and `Protobuf` talk to it, `ScreenView` draws, `Controls` turns keys into fingers,
   `KeysOverlay`, `Editor` and `EditorPanel` are the key editor.
 - `logs/app.log` gets a speed line every 5 seconds.

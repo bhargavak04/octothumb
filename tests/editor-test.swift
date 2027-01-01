@@ -125,6 +125,19 @@ func lap(_ step: Double, _ n: Int) -> Double? { Calibrator.lap((0..<n).map { let
 if let g = lap(1.09, 460) { check(abs(g - 360 / 1.09) < 2, "the calibrator finds one full turn (\(g), really \(360 / 1.09))") } else { check(false, "the calibrator finds one full turn (it found none)") }
 check(lap(0, 460) == nil && lap(0.1, 460) == nil, "and says so when the camera didn't go round")
 check(Calibrator.speed(fullTurn: 4000, swipes: [900, 1000, 3000]) == 2, "the middle swipe sets the speed")
+
+// A keymap for each game
+editor.choose("Default"); editor.copyProfile(); let fireName = editor.profile, fireButtons = editor.layout.buttons.count
+editor.show(app: "com.example.racing"); check(editor.profile == "Default" && editor.isEmpty && saved!.playingMarks.isEmpty && editor.names == ["Default"] && editor.gameName == "Racing", "another game starts with an empty keymap of its own")
+check(!editor.uses("W") && !editor.uses("Shift"), "and W A S D are free there")
+editor.start(true); click(400, 300, 2); press(13); check(saved!.buttons.count == 1 && saved!.buttons[0].key == "W" && editor.profile == "My keys", "its first key makes a keymap for that game")
+editor.edit { $0.noStick = nil }; check(editor.key(0) == "W", "a joystick can be added"); editor.edit { $0.noStick = true }
+editor.start(false); editor.show(app: "com.dts.freefiremax"); check(editor.profile == fireName && editor.layout.buttons.count == fireButtons && !editor.layout.playingMarks.isEmpty, "going back to Free Fire brings its keymap back")
+editor.show(app: "com.example.racing"); check(editor.profile == "My keys" && editor.layout.buttons.count == 1 && !editor.names.contains(fireName), "and each game remembers its own")
+check(make().profile == fireName, "also after a restart")
+editor.show(app: "../../evil"); check(editor.app == "com.example.racing", "an odd app name can't reach other folders")
+editor.show(app: "com.dts.freefiremax"); editor.newProfile(); check(editor.layout.buttons.isEmpty && !editor.hasStick && !editor.layout.playingMarks.isEmpty && editor.names.contains("New keymap"), "a new empty keymap for Free Fire still knows when a match is on")
+
 view.catchKeys(false)
 try! FileManager.default.removeItem(at: folder); settings.removePersistentDomain(forName: "octothumb-test")
 exit(failures == 0 ? 0 : 1)

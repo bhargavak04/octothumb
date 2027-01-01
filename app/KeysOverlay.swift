@@ -42,6 +42,8 @@ final class KeysOverlay: NSView {
             + [("Aim", CGPoint(x: l.aim.x, y: l.aim.y))] + l.buttons.map { (shown($0.key), CGPoint(x: $0.x, y: $0.y)) }
     }
 
+    private func shows(_ i: Int) -> Bool { i >= Editor.aim || editor.hasStick }
+
     private var help: String {
         if let p = editor.placing { return "Click the game where \(p.name) should go. Esc to cancel" }
         if editor.addingSpot { return "Click the spot this script should tap. Esc to cancel" }
@@ -58,15 +60,17 @@ final class KeysOverlay: NSView {
         func point(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * scale, y: p.y * scale) }
         if editing {
             NSColor.white.withAlphaComponent(0.5).setStroke()
-            let c = point(CGPoint(x: l.joystick.x, y: l.joystick.y)), r = l.joystick.radius * scale
-            let ring = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)); ring.lineWidth = 1.5; ring.stroke()
+            if editor.hasStick {
+                let c = point(CGPoint(x: l.joystick.x, y: l.joystick.y)), r = l.joystick.radius * scale
+                let ring = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)); ring.lineWidth = 1.5; ring.stroke()
+            }
             for b in l.buttons where b.type == .swipe {
                 let from = point(CGPoint(x: b.x, y: b.y)), to = point(CGPoint(x: b.x2 ?? b.x, y: b.y2 ?? b.y))
                 let line = NSBezierPath(); line.move(to: from); line.line(to: to); line.lineWidth = 3; NSColor.systemOrange.setStroke(); line.stroke()
                 NSColor.systemOrange.setFill(); NSBezierPath(ovalIn: NSRect(x: to.x - 8, y: to.y - 8, width: 16, height: 16)).fill()
             }
         }
-        for (i, label) in all.enumerated() {
+        for (i, label) in all.enumerated() where shows(i) {
             let alpha = editing ? 1 : editor.opacity
             let text = NSAttributedString(string: label.text, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor.white.withAlphaComponent(min(alpha + 0.3, 1))])
             let size = text.size(), c = point(label.at)
@@ -96,7 +100,7 @@ final class KeysOverlay: NSView {
             editor.picked = Editor.first + i; grabbedEnd = true; grab = .zero; return
         }
         let all = labels
-        if let near = all.indices.min(by: { far(all[$0].at) < far(all[$1].at) }), far(all[near].at) < 20 {
+        if let near = all.indices.filter(shows).min(by: { far(all[$0].at) < far(all[$1].at) }), far(all[near].at) < 20 {
             editor.picked = near; grabbed = true
             grab = CGPoint(x: all[near].at.x - p.x / scale, y: all[near].at.y - p.y / scale)
         } else if event.clickCount == 2 { editor.add(Preset.all[0], x: x, y: y) } else { editor.picked = nil }

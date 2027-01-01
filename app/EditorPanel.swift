@@ -67,10 +67,11 @@ struct EditorView: View {
     private var mine: Bool { editor.profile != Profiles.original }
     private var keymaps: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Keymap").font(.headline)
+            Text("Keymap for \(editor.gameName)").font(.headline)
             HStack {
                 Picker("Keymap", selection: Binding(get: { editor.profile }, set: { editor.choose($0) })) { ForEach(editor.names, id: \.self) { Text($0) } }.labelsHidden()
                 Menu {
+                    Button("New Empty Keymap") { editor.newProfile() }
                     Button("Duplicate") { editor.copyProfile() }
                     Button("Rename…") { rename() }.disabled(!mine)
                     Button("Reset to Default") { editor.resetProfile() }.disabled(!mine)
@@ -80,7 +81,7 @@ struct EditorView: View {
                     Button("Export…") { let p = NSSavePanel(); p.allowedContentTypes = [.json]; p.nameFieldStringValue = editor.profile; if p.runModal() == .OK, let u = p.url { editor.exportProfile(u) } }
                 } label: { Image(systemName: "ellipsis.circle") }.menuIndicator(.hidden).fixedSize()
             }
-            if !mine { Text("Default never changes. Your first edit makes your own copy.").font(.caption).foregroundStyle(.secondary) }
+            if !mine { Text(editor.isFreeFire ? "Default never changes. Your first edit makes your own copy." : "This game has no keys yet. Add one below, and Octothumb remembers them for this game.").font(.caption).foregroundStyle(.secondary) }
         }
     }
     private func rename() {
@@ -102,6 +103,8 @@ struct EditorView: View {
                 }
             }
             if let p = editor.placing { Text(p.help).font(.caption).foregroundStyle(.orange) }
+            Toggle("Joystick (W A S D)", isOn: Binding(get: { editor.hasStick }, set: { on in editor.edit { $0.noStick = on ? nil : true } })).font(.callout)
+            if editor.hasStick { Text("Drag W to move it onto the game's joystick.").font(.caption).foregroundStyle(.secondary) }
             Divider().padding(.vertical, 4)
             Text("Mouse").font(.headline)
             aimSpeed
@@ -186,10 +189,10 @@ struct EditorView: View {
         case .script: script(b)
         default: EmptyView()
         }
-        if b.type == .tap || b.type == .drag {
+        if editor.isFreeFire, b.type == .tap || b.type == .drag {
             Toggle("Puts an item in the hand (gloo wall, grenade)", isOn: part("", { $0.hand == "item" }, false, { $0.hand = $1 ? "item" : nil })).font(.callout)
         }
-        if b.type == .tap && b.hand != "item" {
+        if editor.isFreeFire, b.type == .tap && b.hand != "item" {
             Toggle("After an item, tap the big weapon card instead", isOn: part("", { $0.x2 != nil }, false, { $0.x2 = $1 ? 1345 : nil; $0.y2 = $1 ? 105 : nil; $0.hand = $1 ? "weapon" : nil })).font(.callout)
         }
         Toggle("Opens a menu (frees the mouse)", isOn: part("", { $0.frees == true }, false, { $0.frees = $1 ? true : nil })).font(.callout)

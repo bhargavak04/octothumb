@@ -64,6 +64,12 @@ final class Emulator {
             if Date().timeIntervalSince(startedAt) > 600 { return "Android did not start. Quit and open Octothumb again, and click Allow if macOS asks about the folder." }
             Thread.sleep(forTimeInterval: 0.5)
         }
+        // Free Fire runs at 60 instead of 30 pictures a second without Android's extra graphics layer (ANGLE).
+        if adb("shell", "settings get global angle_gl_driver_selection_pkgs") == "null" {
+            adb("shell", "settings put global angle_gl_driver_selection_pkgs \(Home.freeFire); settings put global angle_gl_driver_selection_values native")
+            // You type on the Mac's keyboard, so Android needs no keyboard on the screen and no stylus lesson.
+            adb("shell", "settings put secure stylus_handwriting_enabled 0; settings put secure show_ime_with_hard_keyboard 0")
+        }
         // Keep the screen landscape, even for apps that ask for portrait.
         adb("shell", "wm set-ignore-orientation-request true; wm user-rotation lock 0")
         return connect()
@@ -131,8 +137,29 @@ final class Emulator {
         grpc.send(input, wrapper)
     }
 
+    // Tells which app is in front, now and whenever it changes. Android's own event log reports it, so there is nothing to keep asking.
+    private var watcher: Process?
+    func watchApps(_ changed: @escaping (String) -> Void) {
+        func name(_ text: Substring) -> String? { text.firstMatch(of: #/([A-Za-z]\w*(?:\.\w+)+)\/[\w.$]+/#).map { String($0.1) } }
+        if let now = adb("shell", "dumpsys activity activities | grep -m1 topResumedActivity").flatMap({ name($0[...]) }) { changed(now) }
+        let p = Process(), pipe = Pipe()
+        p.executableURL = root.appending(path: ".sdk/platform-tools/adb")
+        p.arguments = ["-s", "emulator-5554", "logcat", "-b", "events", "-v", "raw", "-T", "1", "-s", "wm_set_resumed_activity:I"]
+        p.environment = environment; p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+        var rest = ""
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+            rest += String(decoding: data, as: UTF8.self)
+            let lines = rest.split(separator: "\n", omittingEmptySubsequences: false); rest = String(lines.last ?? "")
+            if let app = lines.dropLast().compactMap(name).last { changed(app) }
+        }
+        if (try? p.run()) != nil { watcher = p }
+    }
+
     // Saves Android's files and shuts it down, if we started it.
     func stop() {
+        if watcher?.isRunning == true { watcher?.terminate() }
         guard let p = process, p.isRunning else { grpc?.close(); return }
         adb("shell", "sync")
         if adb("emu", "kill", seconds: 15) == nil { p.terminate() }

@@ -230,3 +230,12 @@ Allow about 20 GB of disk once running (an estimate; 75 GB is free). Everything 
 - With an item in the hand, the last gun waits in the big card ("Tap to Switch"), not in the small boxes.
 - The game refuses to switch for about 0.3 s, at times longer, after an item is taken out. One tap worked 3 of 10 times; tapping again every 0.2 s while "Tap to Switch" shows worked 10 of 10. The mark is `itemMark` in the key files. It is English; in another language only the keys decide, without repeats.
 - Not tested: a real match with guns in the boxes, grenades, and going from gloo wall to melee.
+
+## Made for others (1 January 2027)
+
+- Android, games, logins and keymaps now belong in `~/Library/Application Support/Octothumb`. An Android that is already in the project folder keeps working from there.
+- `Setup` downloads three fixed versions from Google, checks each one's SHA-256, goes on after a broken connection, and puts files in place only when whole.
+- Tested with the release app and a brand-new Android in a temporary folder: a half download continued from Google's server, first start 25 s, Play Store sign-in page, Settings, app list, then the whole folder moved and started again with its files intact.
+- The app in front is read from Android's event log, so nothing has to keep asking. Each game's keymaps are in their own folder.
+- Not tested: a real second Mac, an 8 GB Mac, clicking through the first screen by hand, installing another game from the Play Store, upright games.
+- Before making it public: choose a licence, and decide about Google's terms (see Hard limits). Without a paid Apple Developer account, macOS warns people the first time.

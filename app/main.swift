@@ -1,13 +1,5 @@
 import AppKit
-
-// Finds the project folder: the one that holds .sdk, next to or above the app. An app in Applications remembers where it was built.
-func projectRoot() -> URL? {
-    func holdsAndroid(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.path + "/.sdk/emulator/emulator") }
-    var folder = Bundle.main.bundleURL
-    for _ in 0..<5 { if holdsAndroid(folder) { return folder }; folder.deleteLastPathComponent() }
-    let built = (Bundle.main.object(forInfoDictionaryKey: "OctothumbFolder") as? String).map { URL(filePath: $0) }
-    return built.flatMap { holdsAndroid($0) ? $0 : nil }
-}
+import SwiftUI
 
 // Keeps the picture 16:9 and centred, with black around it in full screen.
 final class Stage: NSView {
@@ -49,7 +41,7 @@ final class Stage: NSView {
 }
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let root: URL
+    private let place: Home
     private let emulator: Emulator
     private let controls: Controls
     private let editor: Editor
@@ -72,9 +64,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var frames = 0, sameAnswer = 0, playing = false
     private var activity: NSObjectProtocol?
 
-    init(root: URL, editor: Editor) {
-        self.root = root; self.editor = editor; stage = Stage(editor: editor)
-        let emulator = Emulator(root: root)
+    init(home: Home, editor: Editor) {
+        place = home; self.editor = editor; stage = Stage(editor: editor)
+        let emulator = Emulator(root: home.folder)
         self.emulator = emulator
         controls = Controls(layout: editor.layout) { emulator.touch($0) }
     }
@@ -101,6 +93,22 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controls.sees = { [weak self] mark in self?.emulator.pixels.map { similarity(UnsafeRawPointer($0), mark) >= mark.match } ?? false }
         connectInput()
         editor.onChange = { [weak self] in self?.controls.layout = $0 }
+        if place.missing.isEmpty { startAndroid() } else { setUp() }
+    }
+
+    // The first time, Android has to be downloaded.
+    private var setup: Setup?
+    private func setUp() {
+        let mirror = ProcessInfo.processInfo.environment["OCTOTHUMB_SOURCE"].flatMap(URL.init) // for tests; the files are checked all the same
+        let setup = mirror.map { Setup(home: place, source: $0) } ?? Setup(home: place); self.setup = setup
+        let view = NSHostingView(rootView: SetupView(setup: setup)); view.sizingOptions = []; view.frame = stage.bounds; view.autoresizingMask = [.width, .height]
+        stage.addSubview(view)
+        setup.onDone = { [weak self] in view.removeFromSuperview(); self?.setup = nil; self?.startAndroid(first: true) }
+    }
+
+    private func startAndroid(first: Bool = false) {
+        do { try place.prepare() } catch { started("Octothumb can't write in \(place.folder.path): \(error.localizedDescription)"); return }
+        if first { stage.status.stringValue = "Starting Android for the first time. This takes a minute or two…" }
         controls.onFree = { [weak self] in guard let self, self.locked else { return }; self.lock(false); self.inMenu = true }
 
         // Otherwise macOS slows down the app, and Android with it, whenever another window is in front.
@@ -113,11 +121,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // macOS stops Android from starting until the player answers its question about the folder.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            guard let self, !self.ready, !self.stage.spinner.isHidden, !self.quitting else { return }
+            guard let self, !self.ready, !self.stage.spinner.isHidden, !self.quitting, self.place.folder.path.contains("/Downloads/") else { return }
             self.stage.status.stringValue = "Still starting. If macOS asks about the Downloads folder, click Allow."
         }
         // Keeps a small speed log in logs/app.log, one line every 5 seconds.
-        let log = root.appending(path: "logs/app.log")
+        let log = place.folder.appending(path: "logs/app.log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
         out = try? FileHandle(forWritingTo: log)
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -136,8 +144,33 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         stage.status.isHidden = true; stage.mascot.isHidden = true
         stage.screen.isHidden = false
         window.makeFirstResponder(stage.screen)
-        openGame()
+        DispatchQueue.global().async {
+            self.emulator.watchApps { app in DispatchQueue.main.async { self.inFront(app) } }
+            self.openFirst()
+        }
     }
+
+    // Opens Free Fire if it is installed. A new player is taken to its Play Store page once; after that, Android's home screen.
+    private func openFirst() {
+        if emulator.adb("shell", "pm path \(Home.freeFire)") != nil { openGame(); return }
+        guard !UserDefaults.standard.bool(forKey: "offeredGame") else { return }
+        UserDefaults.standard.set(true, forKey: "offeredGame")
+        emulator.adb("shell", "am start -a android.intent.action.VIEW -d 'market://details?id=\(Home.freeFire)' com.android.vending", seconds: 20)
+    }
+
+    // Every game has its own keymaps, so they change together.
+    private func inFront(_ app: String) {
+        guard ready, !quitting, app != editor.app else { return }
+        out?.write(Data("in front: \(app)\n".utf8))
+        if editor.editing { toggleEdit() }
+        calibrator.cancel(); lock(false); endClick(at: nil); released = false; inMenu = false
+        editor.show(app: app)
+    }
+    // Free Fire's match buttons tell when its keys should work. We can't see that in other games,
+    // so there the mapped keys work all the time, and the rest of the keyboard types as usual.
+    private var gameKeys = true
+    private func isGameKey(_ name: String?) -> Bool { gameKeys && editor.layout.playingMarks.isEmpty && !editor.isEmpty && name.map(editor.uses) == true }
+    @objc private func toggleGameKeys() { gameKeys.toggle(); controls.releaseAll() }
 
     private func stopped() {
         guard !quitting else { return }
@@ -212,14 +245,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self, self.ready else { return }
             if self.calibrator.on { return }
             if self.locked { self.controls.key("Mouse\(button + 1)", down: down); return }
-            guard button == 0 else { return }
+            if button > 0 { let name = "Mouse\(button + 1)"; if self.isGameKey(name) { self.controls.key(name, down: down) }; return }
             if down { self.clicking = true; self.emulator.touch([Finger(id: 0, x: Int(at.x), y: Int(at.y), down: true)]) } else { self.endClick(at: at) }
         }
         screen.onDrag = { [weak self] at in
             guard let self, self.clicking else { return }
             self.emulator.touch([Finger(id: 0, x: Int(at.x), y: Int(at.y), down: true)])
         }
-        screen.onScroll = { [weak self] event, at in self?.calibrator.on == true ? () : self?.locked == true ? self?.wheel(event) : self?.scroll(event, at) }
+        screen.onScroll = { [weak self] event, at in self?.calibrator.on == true ? () : self?.locked == true || self?.isGameKey("WheelUp") == true || self?.isGameKey("WheelDown") == true ? self?.wheel(event) : self?.scroll(event, at) }
         screen.onKey = { [weak self] event, down in self?.key(event, down) }
         // macOS turns keys into shortcuts while Command is down, and hides their release.
         // So while playing, a mapped Command is just a key: no shortcut can quit or hide the app.
@@ -230,7 +263,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
         screen.onModifiers = { [weak self] event in
-            guard let self, self.locked, !self.calibrator.on, let name = keyName(event.keyCode) else { return }
+            guard let self, !self.calibrator.on, let name = keyName(event.keyCode), self.locked || self.isGameKey(name) else { return }
             self.controls.key(name, down: modifierDown(event) != nil)
         }
     }
@@ -266,6 +299,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if calibrator.on { if down { name == editor.lockKey || name == "F1" ? calibrator.cancel() : calibrator.key(name) }; return }
         if name == editor.lockKey || name == "F1" { if down && !event.isARepeat { toggleLock() }; return }
         if locked { if let name, !event.isARepeat { controls.key(name, down: down) }; return }
+        if isGameKey(name) { if let name, !event.isARepeat { controls.key(name, down: down) }; return }
         guard down else { return }
         // The key that opened a menu also locks the mouse again.
         if inMenu, let name, editor.layout.buttons.contains(where: { $0.key == name && $0.frees == true }) { lock(true); return }
@@ -319,9 +353,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         menu("Octothumb", [item("Hide Octothumb", #selector(NSApplication.hide(_:)), "h"), .separator(), item("Quit Octothumb", #selector(NSApplication.terminate(_:)), "q")])
         menu("Controls", [item("Lock or Release Mouse (F1)", #selector(toggleLock), target: self), item("Lock Automatically in Matches", #selector(toggleAuto), "l", target: self), .separator(),
-                          item("Show Keys", #selector(toggleKeys), "k", target: self), item("Edit Keys", #selector(toggleEdit), "e", target: self), item("Undo Key Change", #selector(undo), "z", target: self), .separator(),
+                          item("Show Keys", #selector(toggleKeys), "k", target: self), item("Use Game Keys", #selector(toggleGameKeys), "j", target: self), item("Edit Keys", #selector(toggleEdit), "e", target: self), item("Undo Key Change", #selector(undo), "z", target: self), .separator(),
                           item("Set Up Mouse…", #selector(calibrate), "u", target: self), item("Aim Faster", #selector(faster), "=", target: self), item("Aim Slower", #selector(slower), "-", target: self)])
-        menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
+        menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
                          item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self)])
         menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.mainMenu = bar
@@ -354,7 +388,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func changeAim(_ by: Double) {
         editor.edit("speed") { $0.aim.sensitivity = min(max($0.aim.sensitivity * by, 0.01), 50) }
     }
-    @objc private func openGame() { let app = controls.layout.app; DispatchQueue.global().async { self.emulator.adb("shell", "monkey -p \(app) -c android.intent.category.LAUNCHER 1") } }
+    private func open(_ command: String) { guard ready else { return }; DispatchQueue.global().async { self.emulator.adb("shell", command, seconds: 20) } }
+    @objc private func playStore() { open("monkey -p com.android.vending -c android.intent.category.LAUNCHER 1") }
+    @objc private func androidSettings() { open("am start -a android.settings.SETTINGS") }
+    @objc private func openGame() { let app = Home.freeFire; DispatchQueue.global().async { self.emulator.adb("shell", "monkey -p \(app) -c android.intent.category.LAUNCHER 1") } }
     @objc private func back() { emulator.press("GoBack") }
     @objc private func home() { emulator.press("GoHome") }
     @objc private func recents() { emulator.press("AppSwitch") }
@@ -363,6 +400,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
         if item.action == #selector(toggleKeys) { item.state = stage.keys.isHidden ? .off : .on }
+        if item.action == #selector(toggleGameKeys) { item.state = gameKeys ? .on : .off; return editor.layout.playingMarks.isEmpty && !editor.isEmpty }
         if item.action == #selector(toggleEdit) { item.state = editor.editing ? .on : .off }
         return true
     }
@@ -376,7 +414,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         if editor.editing { toggleEdit() }
-        lock(false); quitting = true; ready = false
+        setup?.stop(); lock(false); quitting = true; ready = false
         stage.screen.isHidden = true; stage.keys.isHidden = true; stage.spinner.isHidden = false
         stage.status.isHidden = false; stage.mascot.isHidden = false; stage.status.stringValue = "Shutting Android down…"
         DispatchQueue.global().async { self.emulator.stop(); RunLoop.main.perform(inModes: [.common, .modalPanel]) { NSApp.reply(toApplicationShouldTerminate: true) } }
@@ -390,10 +428,9 @@ func fail(_ message: String) -> Never {
 
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
-guard let root = projectRoot() else { fail("It can't find the octothumb folder with the Android files. If you moved or renamed that folder, run scripts/build.sh in it again.") }
-let file = root.appending(path: "controls/freefire.json")
-let delegate: App
-do { delegate = App(root: root, editor: Editor(profiles: try Profiles(file: file))) } catch { fail("It can't read its files in \(root.path). If macOS asked about that folder, turn it on for Octothumb in System Settings > Privacy & Security > Files & Folders.\n\n\(error.localizedDescription)") }
+let home = Home.find(), delegate: App
+guard let file = Bundle.main.url(forResource: "freefire", withExtension: "json") else { fail("The app is incomplete. Download it again.") }
+do { delegate = App(home: home, editor: Editor(profiles: try Profiles(file: file, mine: home.folder.appending(path: "controls/mine")))) } catch { fail("It can't read its keymap. Download the app again.\n\n\(error.localizedDescription)") }
 application.delegate = delegate
 signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN)
 let signals = [SIGINT, SIGTERM].map { number in
