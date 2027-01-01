@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 // Text over the game that lets clicks through to it.
@@ -155,6 +156,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         out?.write(Data((problem ?? "connected").utf8 + [10]))
         if let problem { stage.status.stringValue = problem; return }
         ready = true
+        if microphone { askForMicrophone() }
         stage.status.isHidden = true; stage.mascot.isHidden = true; stage.update.isHidden = true // it stays in the menu
         stage.screen.isHidden = false
         window.makeFirstResponder(stage.screen)
@@ -376,7 +378,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         memoryItem.submenu = choices
         menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
-                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), memoryItem])
+                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), item("Use Microphone", #selector(toggleMicrophone), target: self), memoryItem])
         menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self), item("Show Speed", #selector(toggleSpeed), "i", target: self)])
         menu("Help", [item("Save Report…", #selector(saveReport), target: self), item("Octothumb on GitHub", #selector(openGitHub), target: self)])
         NSApp.mainMenu = bar
@@ -462,6 +464,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Restart"); alert.addButton(withTitle: "Later")
         alert.beginSheetModal(for: window) { [weak self] answer in if answer == .alertFirstButtonReturn { self?.reopen = true; NSApp.terminate(nil) } }
     }
+    // Games hear the Mac's microphone only when the player turns this on here and allows it in macOS and in Android.
+    private var microphone = UserDefaults.standard.bool(forKey: "microphone")
+    private func setMicrophone(_ on: Bool) { microphone = on; UserDefaults.standard.set(on, forKey: "microphone"); if ready { emulator.microphone(on) } }
+    @objc private func toggleMicrophone() { if microphone { setMicrophone(false) } else { lock(false); askForMicrophone() } }
+    private func askForMicrophone() {
+        AVCaptureDevice.requestAccess(for: .audio) { allowed in DispatchQueue.main.async {
+            self.setMicrophone(allowed)
+            guard !allowed else { return }
+            let alert = NSAlert(); alert.messageText = "macOS doesn't let Octothumb use the microphone"
+            alert.informativeText = "In System Settings > Privacy & Security > Microphone, turn on Octothumb. Then choose Android > Use Microphone again."
+            alert.addButton(withTitle: "Open Settings"); alert.addButton(withTitle: "Later")
+            alert.beginSheetModal(for: self.window) { if $0 == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) } }
+        } }
+    }
     private var reopen = false
     // Waits until this copy has quit, then opens the app again.
     func applicationWillTerminate(_ notification: Notification) {
@@ -508,6 +524,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func quieter() { emulator.press("AudioVolumeDown") }
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
+        if item.action == #selector(toggleMicrophone) { item.state = microphone ? .on : .off }
         if item.action == #selector(toggleSpeed) { item.state = speedTimer == nil ? .off : .on }
         if item.action == #selector(toggleChecks) { item.state = checksUpdates ? .on : .off }
         if item.action == #selector(toggleSharper) { item.state = stage.screen.sharper ? .on : .off; return ScreenView.canSharpen }

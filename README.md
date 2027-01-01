@@ -59,6 +59,8 @@ Esc closes most menus. If a menu isn't noticed, press `` ` ``, or make its key a
 - **Sharper Picture** (Window > Sharper Picture): enlarges the game with Apple's MetalFX. It looks a little crisper and adds about 4 ms of delay on an M4. It is off at first, and does nothing when the window is smaller than the game's picture.
 - **Show Speed** (⌘I): pictures a second, how long a picture takes from Android to your screen, and the longest gap in the last two seconds. 60 fps means gaps of 17 ms; a gap over about 50 ms is a stutter you can feel. It says "still picture" when nothing moves.
 - **Other Android apps** can stay open: if one uses the connections Octothumb normally takes, Octothumb picks others.
+- **Microphone** (Android > Use Microphone): lets friends in your games hear you. It is off at first, and macOS asks you once. The game needs Android's permission too. Bluetooth headphones sound worse while their microphone is on, so the Mac's own may be the better pick.
+- **Steady grass:** on Macs, Free Fire's grass can blink black on Standard and Ultra. A small add-on for the emulator makes the graphics card round its sums the same way every time. `steady/steady.c` explains it. It changes nothing in the game or in Android.
 
 ## When something goes wrong
 

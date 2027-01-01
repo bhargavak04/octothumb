@@ -39,7 +39,7 @@ struct Home {
     static func memoryChoices(_ mac: UInt64 = macMemory) -> [Int] { [2048, 3072, 4096, 6144, 8192, 12288, 16384].filter { UInt64($0) << 20 <= mac / 2 } }
 
     // Describes the pretend phone. Safe to call every time: it never changes a phone that is already there,
-    // apart from telling Android where the folder is now, in case it was moved.
+    // apart from giving it a microphone and telling Android where the folder is now, in case it was moved.
     func prepare(memory: UInt64 = Home.macMemory) throws {
         let files = FileManager.default, avd = folder.appending(path: ".android/avd"), phone = avd.appending(path: "octo.avd")
         try files.createDirectory(at: phone, withIntermediateDirectories: true)
@@ -47,7 +47,12 @@ struct Home {
         let place = "avd.ini.encoding=UTF-8\npath=\(phone.path)\npath.rel=avd/octo.avd\ntarget=android-36\n", ini = avd.appending(path: "octo.ini")
         if (try? String(contentsOf: ini, encoding: .utf8)) != place { try place.write(to: ini, atomically: true, encoding: .utf8) }
         let config = phone.appending(path: "config.ini")
-        guard !files.fileExists(atPath: config.path) else { return }
+        if let now = try? String(contentsOf: config, encoding: .utf8) {
+            // Phones from before 0.4 had no microphone at all.
+            let better = now.replacingOccurrences(of: "hw.audioInput=no\n", with: "hw.audioInput=yes\n")
+            if better != now { try better.write(to: config, atomically: true, encoding: .utf8) }
+            return
+        }
         try """
         AvdId=octo
         avd.ini.displayname=Octothumb
@@ -68,7 +73,7 @@ struct Home {
         hw.keyboard=yes
         hw.mainKeys=no
         hw.audioOutput=yes
-        hw.audioInput=no
+        hw.audioInput=yes
         hw.camera.back=none
         hw.camera.front=none
         hw.sdCard=no

@@ -16,12 +16,13 @@ cat > $APP/Info.plist <<'P'
 <key>CFBundleIdentifier</key><string>app.octothumb</string>
 <key>CFBundleExecutable</key><string>Octothumb</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3</string>
+<key>CFBundleShortVersionString</key><string>0.4</string>
 <key>CFBundleIconFile</key><string>Octothumb</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 <key>LSSupportsGameMode</key><true/>
 <key>GCSupportsGameMode</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>So friends in your Android games can hear you. Octothumb listens only while Android > Use Microphone is on.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
@@ -30,6 +31,9 @@ P
 cp art/Octothumb.icns art/octothumb.png controls/freefire.json $APP/Resources/
 swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 -import-objc-header app/shim.h app/*.swift -o $APP/MacOS/Octothumb.new
 mv -f $APP/MacOS/Octothumb.new $APP/MacOS/Octothumb # a running copy keeps its old file
+clang -O2 -Wall -Wextra -target arm64-apple-macosx14.0 -dynamiclib steady/steady.c -framework OpenGL -o $APP/Resources/steady.new
+codesign --force --sign - $APP/Resources/steady.new
+mv -f $APP/Resources/steady.new $APP/Resources/steady.dylib
 codesign --force --sign - $BUNDLE
 [[ $1 == --release ]] && ditto -c -k --keepParent $BUNDLE build/Octothumb.zip
 echo "Built $BUNDLE"

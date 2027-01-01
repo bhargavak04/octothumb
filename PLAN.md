@@ -6,13 +6,14 @@
 
 - Free Fire MAX 2.136.1 installs from the Play Store, and a full Clash Squad match was playable on Standard graphics.
 - Android cold boot: 14 to 23 s. Memory after a match: 5.3 GB (target was under 5 GB). Lobby: steady 30 FPS. Match (ANGLE, Standard graphics): 30 FPS almost throughout, with a few freezes of 0.5 to 0.9 s, mostly near the start.
-- Open bug: grass blinks black and green on the default driver (KosmicKrisp).
+- **Grass blinking: cause found, fixed in 0.4.** Free Fire draws each plant twice, first in solid black (depth only), then in colour. The colour pass also works out the shadow position, and Apple's graphics compiler then regroups the sum and rounds the depth differently, so the colour is rejected and the black stays. That is why ANGLE, KosmicKrisp, Apple's OpenGL and Avo all showed it. `steady/steady.c` is loaded into the emulator and adds `invariant gl_Position` to every vertex program. Outside the game, with the game's own two programs: black in 294 of 300 clumps before, 0 after. Confirmed in a real match on 1 January 2027. History:
 - Tried MoltenVK for the grass: all menus and buttons disappear, so it is not usable. Grass was not checked on it.
 - Android's saved state breaks when the driver changes, so we always start fresh.
 - Now testing for the grass: Free Fire MAX without ANGLE (Android setting `angle_gl_driver_selection_values` = `native`). Lobby and buttons draw correctly at 30 FPS. **Grass still blinks black**, so ANGLE is not the cause. Not yet known whether the cause is the emulator, the Mac's GPU or the game; next tests are the game's Smooth graphics setting, then the same map in BlueStacks Air.
 - Grass recording (`logs/grass/blink2.mp4`, first 2.3 s, no ANGLE): whole clumps switch between black and normal at random on every frame, while the shapes stay correct. Another spot seconds later drew normally. This suggests each clump sometimes reads a garbage or unset lighting value. Not proven.
 - Do grass tests in Training or a custom room: Free Fire showed an "intentionally losing the match" warning during a test match.
-- **Workaround: set Free Fire's Graphics to Smooth.** A play test confirmed the grass does not blink there. It blinks on Standard. Root cause still open; compare with BlueStacks Air at milestone 6.
+- **Workaround: set Free Fire's Graphics to Smooth.** A play test confirmed the grass does not blink there. It blinks on Standard. No longer needed from 0.4.
+- **Microphone: works from 0.4.** It needed four things: `hw.audioInput=yes` for the phone, a macOS permission text in Info.plist, the player's OK in macOS, and `setMicrophoneState` on the control channel, because the emulator sends silence otherwise. Switch: Android > Use Microphone, off at first.
 - 23:23 to 23:34, no ANGLE, High FPS (matches, menus and Training mixed): 58.5 to 60 FPS each minute, a few freezes up to 0.47 s, memory peak about 5.1 GB, no heat warning. Still to do: a 30-minute session, a real input-delay test, and confirming sound.
 - 60 FPS works: without ANGLE, the first two minutes of a match held 59 to 60 FPS, with three freezes of 0.1 to 0.4 s near the start. Memory 4.7 GB. Not yet tested at 60 with ANGLE on.
 - Undo note for the ANGLE test: Undo: `adb shell settings delete global angle_gl_driver_selection_pkgs` and the same for `angle_gl_driver_selection_values`, then restart the game.

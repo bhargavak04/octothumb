@@ -58,6 +58,8 @@ final class Emulator {
             p.arguments = ["-avd", "octo", "-port", "\(port)", "-gpu", "host", "-no-metrics", "-no-snapshot",
                            "-no-window", "-grpc", "\(controlPort)", "-grpc-use-token"] + (memory.map { ["-memory", "\($0)"] } ?? [])
             p.environment = environment
+            // Stops grass from blinking black in Free Fire. See steady/steady.c.
+            if let steady = Bundle.main.url(forResource: "steady", withExtension: "dylib") { p.environment?["DYLD_INSERT_LIBRARIES"] = steady.path }
             if let out = Logs(folder: root.appending(path: "logs")).fresh("emulator") { p.standardOutput = out; p.standardError = out }
             do { try p.run() } catch { return "Could not start Android: \(error.localizedDescription)" }
             process = p
@@ -146,6 +148,13 @@ final class Emulator {
         }
         var wrapper = Message(); wrapper.message(2, event)
         grpc.send(input, wrapper)
+    }
+
+    // Lets Android hear the Mac's microphone, or only silence. Android still asks before an app may listen.
+    func microphone(_ on: Bool) {
+        guard let grpc else { return }
+        var state = Message(); state.int(1, on ? 1 : 0)
+        grpc.send(grpc.open("setMicrophoneState"), state, last: true)
     }
 
     func type(_ text: String) { sendKey { $0.text(5, text) } }

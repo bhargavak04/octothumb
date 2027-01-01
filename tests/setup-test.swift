@@ -20,6 +20,8 @@ s = run(Home(folder: folder.appending(path: "gone"), parts: [part(hash)]), serve
 try! good.prepare(memory: 8 << 30); let ini = good.folder.path + "/.android/avd/octo.avd/config.ini", first = try! String(contentsOfFile: ini, encoding: .utf8)
 check(first.contains("hw.ramSize=3072"), "an 8 GB Mac gives Android less memory")
 try! good.prepare(memory: 16 << 30); check(try! String(contentsOfFile: ini, encoding: .utf8) == first, "a phone that exists is never changed")
+try! first.replacingOccurrences(of: "hw.audioInput=yes", with: "hw.audioInput=no").write(toFile: ini, atomically: true, encoding: .utf8); try! good.prepare(memory: 16 << 30)
+check(try! String(contentsOfFile: ini, encoding: .utf8) == first, "apart from getting a microphone if it had none")
 let moved = Home(folder: folder.appending(path: "moved")); try! FileManager.default.moveItem(at: good.folder, to: moved.folder); try! moved.prepare()
 check(try! String(contentsOfFile: moved.folder.path + "/.android/avd/octo.ini", encoding: .utf8).contains("/moved/.android/avd/octo.avd"), "after moving the folder, Android knows the new place")
 check(Home.memoryChoices(8 << 30) == [2048, 3072, 4096] && Home.memoryChoices(16 << 30).last == 8192, "Android can get at most half the Mac's memory")
