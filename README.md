@@ -1,13 +1,25 @@
-# Octothumb
+<p align="center"><img src="art/octothumb.png" width="150" alt="An octopus, the Octothumb mascot"></p>
+<h1 align="center">Octothumb</h1>
+<p align="center">Play Android games on a Mac with keyboard and mouse. Made first for Free Fire MAX.</p>
+<p align="center"><a href="https://github.com/bhargavak04/octothumb/releases/latest"><b>Download for Mac</b></a></p>
 
-Plays Android games on a Mac with keyboard and mouse. Made first for Free Fire MAX.
-Early version, tested on one Mac so far (M4, 16 GB, macOS 27). It is not made by or connected to Google or Garena.
+![The key editor: labels over the game, and a panel with taps, swipes, a joystick and scripts](art/editor.png)
+
+- **The mouse locks itself** when a Free Fire match starts, and comes back when you open a menu.
+- **Ready-made Free Fire keys:** joystick, sprint, aim, fire, scope, gloo wall, loot and menus.
+- **Your own keys:** a visual editor, scripts, and separate keymaps for each game.
+- **Any game:** the Play Store and Android's settings are one key away.
+- **Aim that fits your mouse:** it measures how the game turns and works out your speed.
+- **Nothing hidden:** no root, no changes to games, and it never pretends to be a phone.
+
+This is an early version, tested on one Mac so far (M4, 16 GB, macOS 27). Free Fire MAX ran at 60 pictures a second there.
+It is not made by or connected to Google or Garena.
 
 ## Install
 
 You need a Mac with Apple silicon, macOS 14 or newer, and about 20 GB of free space. 16 GB of memory is best.
 
-1. Download `Octothumb.zip`, open it, and move Octothumb to Applications. Or build it yourself: `scripts/build.sh`.
+1. Download `Octothumb.zip` from [the latest release](https://github.com/bhargavak04/octothumb/releases/latest), open it, and move Octothumb to Applications. Or build it yourself: `scripts/build.sh`.
 2. Open it. If macOS says it can't check the app, open System Settings > Privacy & Security and click Open Anyway. The app has no paid Apple signature yet.
 3. Read Google's terms, and if you accept them, click Download Android. It is 2.3 GB, once. You can quit half way; it goes on where it stopped.
 4. The Play Store opens on Free Fire MAX. Sign in with your Google account and install it.
@@ -89,3 +101,7 @@ Garena may treat scripts that give an edge in a match as cheating. Check its rul
 - `app/`: `Home` knows where everything is, `Setup` downloads Android, `Emulator` starts it, `GRPC` and `Protobuf` talk to it, `ScreenView` draws, `Controls` turns keys into fingers,
   `KeysOverlay`, `Editor` and `EditorPanel` are the key editor.
 - `logs/app.log` gets a speed line every 5 seconds.
+
+## Licence
+
+[MIT](LICENSE): use it, change it and share it, as long as you keep the licence text. It covers Octothumb's own code, not Android or any game.

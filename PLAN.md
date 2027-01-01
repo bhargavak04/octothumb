@@ -1,6 +1,6 @@
 # Octothumb: plan
 
-*The name: an octopus with a thumb for every button. Each key press becomes an extra thumb on the screen. Written 2026-12-31. Status: **first playable version built (milestones 2 to 5); waiting for Bhargav to play a real session. Bhargav wants it finished and playable before 3 January 2027**.*
+*The name: an octopus with a thumb for every button. Each key press becomes an extra thumb on the screen. Written 2026-12-31. Status: **first playable version built (milestones 2 to 5); made for others too, see the end**.*
 
 ## Test results so far (31 December 2026)
 
@@ -12,7 +12,7 @@
 - Now testing for the grass: Free Fire MAX without ANGLE (Android setting `angle_gl_driver_selection_values` = `native`). Lobby and buttons draw correctly at 30 FPS. **Grass still blinks black**, so ANGLE is not the cause. Not yet known whether the cause is the emulator, the Mac's GPU or the game; next tests are the game's Smooth graphics setting, then the same map in BlueStacks Air.
 - Grass recording (`logs/grass/blink2.mp4`, first 2.3 s, no ANGLE): whole clumps switch between black and normal at random on every frame, while the shapes stay correct. Another spot seconds later drew normally. This suggests each clump sometimes reads a garbage or unset lighting value. Not proven.
 - Do grass tests in Training or a custom room: Free Fire showed an "intentionally losing the match" warning during a test match.
-- **Workaround: set Free Fire's Graphics to Smooth.** Bhargav confirmed the grass does not blink there. It blinks on Standard. Root cause still open; compare with BlueStacks Air at milestone 6.
+- **Workaround: set Free Fire's Graphics to Smooth.** A play test confirmed the grass does not blink there. It blinks on Standard. Root cause still open; compare with BlueStacks Air at milestone 6.
 - 23:23 to 23:34, no ANGLE, High FPS (matches, menus and Training mixed): 58.5 to 60 FPS each minute, a few freezes up to 0.47 s, memory peak about 5.1 GB, no heat warning. Still to do: a 30-minute session, a real input-delay test, and confirming sound.
 - 60 FPS works: without ANGLE, the first two minutes of a match held 59 to 60 FPS, with three freezes of 0.1 to 0.4 s near the start. Memory 4.7 GB. Not yet tested at 60 with ANGLE on.
 - Undo note for the ANGLE test: Undo: `adb shell settings delete global angle_gl_driver_selection_pkgs` and the same for `angle_gl_driver_selection_values`, then restart the game.
@@ -21,7 +21,6 @@
 
 - `node launcher/start.mjs` boots Android with no window in 15.0 s (one run). `--window` shows Google's window for playing. Ctrl+C shuts down cleanly in about 3 s.
 - Memory: 2.6 GB after boot, 3.8 GB in the Free Fire lobby. The lobby draws correctly and runs at 60 FPS with no window.
-- Bhargav asked on 2026-12-31 for Claude to write the code and explain it, instead of Bhargav writing the pieces.
 
 ### Milestones 2 to 5: our own app (1 January 2027)
 
@@ -36,7 +35,7 @@
 
 ### The stuck joystick, and firing while aiming (1 January 2027)
 
-Bhargav hit both in the first play test; the stuck joystick is also in BlueStacks. All reproduced in Training.
+Both showed up in the first play test; the stuck joystick is also in BlueStacks. All reproduced in Training.
 
 - **The game's rule:** the first finger to land on the right side turns the camera, whatever button it lands on. Any other finger there is spare. A spare finger that enters the left half (x < 800) is taken for the movement thumb, so the joystick jumps to it and sticks.
 - **How it happened:** hold fire, then turn left. Our aim finger was spare and crossed the middle. Old code: stuck 10 of 10. New code: 0 of 10. BlueStacks probably has the same cause, but that is a guess; we can't see its code.
@@ -238,4 +237,4 @@ Allow about 20 GB of disk once running (an estimate; 75 GB is free). Everything 
 - Tested with the release app and a brand-new Android in a temporary folder: a half download continued from Google's server, first start 25 s, Play Store sign-in page, Settings, app list, then the whole folder moved and started again with its files intact.
 - The app in front is read from Android's event log, so nothing has to keep asking. Each game's keymaps are in their own folder.
 - Not tested: a real second Mac, an 8 GB Mac, clicking through the first screen by hand, installing another game from the Play Store, upright games.
-- Before making it public: choose a licence, and decide about Google's terms (see Hard limits). Without a paid Apple Developer account, macOS warns people the first time.
+- The licence is MIT. Google's terms stay a grey area (see Hard limits), so each person gets Android from Google and decides. Without a paid Apple Developer account, macOS warns people the first time.
