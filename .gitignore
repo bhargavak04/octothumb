@@ -1,0 +1,10 @@
+# Android from Google (may not be shared), the game and its login
+.sdk/
+.android/
+.downloads/
+# Made on this Mac
+logs/
+controls/mine/
+Octothumb.app/
+build/
+.DS_Store

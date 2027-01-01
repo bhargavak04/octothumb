@@ -1,0 +1,402 @@
+import AppKit
+
+// Finds the project folder: the one that holds .sdk, next to or above the app. An app in Applications remembers where it was built.
+func projectRoot() -> URL? {
+    func holdsAndroid(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.path + "/.sdk/emulator/emulator") }
+    var folder = Bundle.main.bundleURL
+    for _ in 0..<5 { if holdsAndroid(folder) { return folder }; folder.deleteLastPathComponent() }
+    let built = (Bundle.main.object(forInfoDictionaryKey: "OctothumbFolder") as? String).map { URL(filePath: $0) }
+    return built.flatMap { holdsAndroid($0) ? $0 : nil }
+}
+
+// Keeps the picture 16:9 and centred, with black around it in full screen.
+final class Stage: NSView {
+    let screen = ScreenView(frame: .zero), keys: KeysOverlay
+    let status = NSTextField(labelWithString: "Starting Android…"), spinner = NSProgressIndicator()
+    let hint = NSTextField(labelWithString: "")
+    let mascot = NSImageView(image: Bundle.main.image(forResource: "octothumb") ?? NSImage())
+
+    init(editor: Editor) {
+        keys = KeysOverlay(editor: editor)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        status.textColor = .white; status.font = .systemFont(ofSize: 17, weight: .medium)
+        status.alignment = .center; status.maximumNumberOfLines = 3
+        spinner.style = .spinning; spinner.appearance = NSAppearance(named: .darkAqua); spinner.startAnimation(nil)
+        keys.isHidden = true; screen.isHidden = true
+        hint.textColor = .white; hint.font = .systemFont(ofSize: 15, weight: .semibold); hint.alignment = .center; hint.isHidden = true
+        hint.wantsLayer = true; hint.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor; hint.layer?.cornerRadius = 8
+        for view in [screen, keys, mascot, status, spinner, hint] { addSubview(view) }
+        mascot.wantsLayer = true
+        let float = CABasicAnimation(keyPath: "transform.translation.y")
+        float.fromValue = -6; float.toValue = 6; float.duration = 1.4; float.autoreverses = true; float.repeatCount = .infinity
+        float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        mascot.layer?.add(float, forKey: "float")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        let ratio = CGFloat(Emulator.screen.width) / CGFloat(Emulator.screen.height)
+        let width = min(bounds.width, bounds.height * ratio), height = width / ratio
+        let box = NSRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
+        screen.frame = box; keys.frame = box
+        mascot.frame = NSRect(x: bounds.midX - 120, y: bounds.midY - 40, width: 240, height: 240)
+        status.frame = NSRect(x: 40, y: bounds.midY - 120, width: bounds.width - 80, height: 60)
+        hint.frame = NSRect(x: bounds.midX - 190, y: box.minY + box.height * 0.72, width: 380, height: 24)
+        spinner.frame = NSRect(x: bounds.midX - 12, y: bounds.midY - 125, width: 24, height: 24)
+    }
+}
+
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let root: URL
+    private let emulator: Emulator
+    private let controls: Controls
+    private let editor: Editor
+    private let stage: Stage
+    private lazy var panel = EditorPanel(editor: editor, overlay: stage.keys, calibrate: { [weak self] in self?.calibrate() }) { [weak self] in if self?.editor.editing == true { self?.toggleEdit() } }
+    private var window: NSWindow!
+    private lazy var calibrator = Calibrator(controls: controls, pixels: { [weak self] in self?.emulator.pixels.map { UnsafeRawPointer($0) } }, canTurn: { [weak self] in self?.playing == true }) { [weak self] speed in
+        guard let self else { return }
+        if let speed { self.editor.edit { $0.aim.sensitivity = speed; $0.aim.raw = true; $0.aim.curve = Calibrator.curve } }
+        self.lock(false)
+        if speed != nil, self.autoLock, self.playing { self.lock(true) } else { self.released = true } // stopped: the mouse stays free
+    }
+    private var ready = false, quitting = false
+    private var hints = 0
+    private var locked = false                      // the mouse aims, and keys press buttons
+    private var released = false                    // the player let go by hand; wait until the match screen goes away
+    private var inMenu = false                      // a key that opens a menu freed the mouse
+    private var autoLock = UserDefaults.standard.object(forKey: "autoLock") as? Bool ?? true
+    private var clicking = false
+    private var frames = 0, sameAnswer = 0, playing = false
+    private var activity: NSObjectProtocol?
+
+    init(root: URL, editor: Editor) {
+        self.root = root; self.editor = editor; stage = Stage(editor: editor)
+        let emulator = Emulator(root: root)
+        self.emulator = emulator
+        controls = Controls(layout: editor.layout) { emulator.touch($0) }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMenu()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Octothumb"
+        window.contentAspectRatio = NSSize(width: 16, height: 9)
+        window.minSize = NSSize(width: 640, height: 380)
+        window.contentView = stage
+        let card = CalibratorOverlay(rootView: CalibratorView(calibrator: calibrator)); card.sizingOptions = []; card.frame = stage.bounds; card.autoresizingMask = [.width, .height]; stage.addSubview(card)
+        window.acceptsMouseMovedEvents = true
+        window.collectionBehavior = .fullScreenPrimary
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.center(); window.setFrameAutosaveName("main")
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        calibrator.onStep = { [weak self] step in // only the steps that need the mouse take it
+            guard let self, step != .off else { return }
+            self.lock(step == .swipe || step == .feel); self.window.makeFirstResponder(self.stage.screen)
+        }
+        controls.sees = { [weak self] mark in self?.emulator.pixels.map { similarity(UnsafeRawPointer($0), mark) >= mark.match } ?? false }
+        connectInput()
+        editor.onChange = { [weak self] in self?.controls.layout = $0 }
+        controls.onFree = { [weak self] in guard let self, self.locked else { return }; self.lock(false); self.inMenu = true }
+
+        // Otherwise macOS slows down the app, and Android with it, whenever another window is in front.
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .latencyCritical], reason: "Playing")
+        emulator.onFrame = { [weak self] madeAt in self?.frame(madeAt) }
+        emulator.onStopped = { [weak self] in DispatchQueue.main.async { self?.stopped() } }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let problem = self.emulator.start()
+            DispatchQueue.main.async { self.started(problem) }
+        }
+        // macOS stops Android from starting until the player answers its question about the folder.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, !self.ready, !self.stage.spinner.isHidden, !self.quitting else { return }
+            self.stage.status.stringValue = "Still starting. If macOS asks about the Downloads folder, click Allow."
+        }
+        // Keeps a small speed log in logs/app.log, one line every 5 seconds.
+        let log = root.appending(path: "logs/app.log")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        out = try? FileHandle(forWritingTo: log)
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self, self.ready else { return }
+            let time = Date().formatted(date: .omitted, time: .standard)
+            self.out?.write(Data("\(time) \(self.stage.screen.stats.report()) | playing \(self.playing) locked \(self.locked) mouse \(Int(self.rawSum)) raw \(Int(self.fastSum)) sped up\n".utf8)); self.rawSum = 0; self.fastSum = 0
+        }
+    }
+
+    private var out: FileHandle?
+    private func started(_ problem: String?) {
+        stage.spinner.isHidden = true
+        out?.write(Data((problem ?? "connected").utf8 + [10]))
+        if let problem { stage.status.stringValue = problem; return }
+        ready = true
+        stage.status.isHidden = true; stage.mascot.isHidden = true
+        stage.screen.isHidden = false
+        window.makeFirstResponder(stage.screen)
+        openGame()
+    }
+
+    private func stopped() {
+        guard !quitting else { return }
+        out?.write(Data("Android closed the connection\n".utf8))
+        calibrator.cancel(); if editor.editing { toggleEdit() }
+        lock(false); ready = false
+        stage.screen.isHidden = true; stage.keys.isHidden = true
+        stage.status.isHidden = false; stage.mascot.isHidden = false; stage.status.stringValue = "Android closed. Quit and open Octothumb again."
+    }
+
+    // Runs on the network thread, once per picture.
+    private func frame(_ madeAt: UInt64) {
+        guard let pixels = emulator.pixels else { return }
+        stage.screen.show(pixels, madeAt: madeAt)
+        frames += 1
+        guard frames % 6 == 0 else { return } // look for the match buttons about ten times a second
+        DispatchQueue.main.async { self.checkPlaying(pixels) }
+    }
+
+    private func checkPlaying(_ pixels: UnsafeRawPointer) {
+        guard !quitting, ready else { return }
+        let answer = isPlaying(pixels, controls.marksToCheck())
+        sameAnswer = answer == playing ? 0 : sameAnswer + 1
+        if sameAnswer >= (answer ? 3 : 2) { // must repeat, so a flash can't fool it
+            playing = answer; sameAnswer = 0
+            playingChanged(answer)
+        }
+    }
+
+    private func playingChanged(_ now: Bool) {
+        if !now { inMenu = false }
+        if !now { // forget a release by hand only once the match screen has really gone
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if !self.playing { self.released = false } }
+        }
+        guard autoLock, !editor.editing, !calibrator.on else { return }
+        if now && !released && window.isKeyWindow { lock(true) }
+        if !now { lock(false) }
+    }
+
+    // MARK: mouse lock
+
+    private func lock(_ on: Bool) {
+        guard on != locked, !on || (ready && !editor.editing) else { return }
+        locked = on; if on { inMenu = false }
+        controls.releaseAll()
+        endClick(at: nil)
+        if on {
+            // Keep the hidden pointer in the middle of our window, so clicks always land here.
+            let middle = window.convertPoint(toScreen: stage.convert(NSPoint(x: stage.bounds.midX, y: stage.bounds.midY), to: nil))
+            CGWarpMouseCursorPosition(CGPoint(x: middle.x, y: NSScreen.screens[0].frame.height - middle.y))
+            CGAssociateMouseAndMouseCursorPosition(0)
+            NSCursor.hide()
+            hints += 1; let n = hints // always say how to get the mouse back
+            stage.hint.stringValue = "Mouse locked. Press \(calibrator.on ? "Esc" : shown(editor.lockKey)) to get it back."; stage.hint.isHidden = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.hints == n { self?.stage.hint.isHidden = true } }
+        } else {
+            stage.hint.isHidden = true
+            CGAssociateMouseAndMouseCursorPosition(1)
+            NSCursor.unhide()
+        }
+        window.title = on ? "Octothumb: mouse locked (press \(shown(editor.lockKey)) to release)" : "Octothumb"
+    }
+    @objc private func toggleLock() { if calibrator.on { calibrator.cancel(); return }; let on = !locked; released = !on; inMenu = false; lock(on) }
+
+    // MARK: mouse and keys
+
+    private func connectInput() {
+        let screen = stage.screen
+        NSEvent.isMouseCoalescingEnabled = false // every movement counts; moved() sends them on together
+        screen.onMove = { [weak self] event in self?.moved(event) }
+        screen.onMouseButton = { [weak self] button, down, at in
+            guard let self, self.ready else { return }
+            if self.calibrator.on { return }
+            if self.locked { self.controls.key("Mouse\(button + 1)", down: down); return }
+            guard button == 0 else { return }
+            if down { self.clicking = true; self.emulator.touch([Finger(id: 0, x: Int(at.x), y: Int(at.y), down: true)]) } else { self.endClick(at: at) }
+        }
+        screen.onDrag = { [weak self] at in
+            guard let self, self.clicking else { return }
+            self.emulator.touch([Finger(id: 0, x: Int(at.x), y: Int(at.y), down: true)])
+        }
+        screen.onScroll = { [weak self] event, at in self?.calibrator.on == true ? () : self?.locked == true ? self?.wheel(event) : self?.scroll(event, at) }
+        screen.onKey = { [weak self] event, down in self?.key(event, down) }
+        // macOS turns keys into shortcuts while Command is down, and hides their release.
+        // So while playing, a mapped Command is just a key: no shortcut can quit or hide the app.
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self, self.locked, !self.calibrator.on, event.window === self.window, event.modifierFlags.contains(.command),
+                  event.type == .keyUp || self.editor.uses("Command") else { return event }
+            self.key(event, event.type == .keyDown)
+            return nil
+        }
+        screen.onModifiers = { [weak self] event in
+            guard let self, self.locked, !self.calibrator.on, let name = keyName(event.keyCode) else { return }
+            self.controls.key(name, down: modifierDown(event) != nil)
+        }
+    }
+
+    // macOS speeds the pointer up when the mouse moves fast, which makes aiming uneven. Once the mouse is
+    // set up (aim.raw), we use its movement from before that.
+    private var moveX = 0.0, moveY = 0.0, movedAt = 0.0, moveWaits = false, rawSum = 0.0, fastSum = 0.0
+    private func moved(_ event: NSEvent) {
+        guard locked else { return }
+        let fast = (Double(event.deltaX), Double(event.deltaY)), raw = rawMove(event) ?? fast
+        rawSum += abs(raw.0); fastSum += abs(fast.0)
+        let use = calibrator.on || controls.layout.aim.raw == true ? raw : fast
+        moveX += use.0; moveY += use.1
+        let wait = 0.004 - (ProcessInfo.processInfo.systemUptime - movedAt) // at most 250 times a second
+        if wait <= 0 { sendMove() } else if !moveWaits { moveWaits = true; DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.moveWaits = false; self?.sendMove() } }
+    }
+    private func sendMove() {
+        let x = moveX, y = moveY; moveX = 0; moveY = 0; movedAt = ProcessInfo.processInfo.systemUptime
+        guard locked, x != 0 || y != 0 else { return }
+        calibrator.on ? calibrator.move(x, y) : controls.look(dx: x, dy: y)
+    }
+
+    private func endClick(at: CGPoint?) {
+        guard clicking else { return }
+        clicking = false
+        emulator.touch([Finger(id: 0, x: Int(at?.x ?? 0), y: Int(at?.y ?? 0), down: false)])
+    }
+
+    private func key(_ event: NSEvent, _ down: Bool) {
+        if down && event.modifierFlags.contains(.command) && (calibrator.on || !(locked && editor.uses("Command"))) { return }
+        guard ready else { return }
+        let name = keyName(event.keyCode)
+        if calibrator.on { if down { name == editor.lockKey || name == "F1" ? calibrator.cancel() : calibrator.key(name) }; return }
+        if name == editor.lockKey || name == "F1" { if down && !event.isARepeat { toggleLock() }; return }
+        if locked { if let name, !event.isARepeat { controls.key(name, down: down) }; return }
+        guard down else { return }
+        // The key that opened a menu also locks the mouse again.
+        if inMenu, let name, editor.layout.buttons.contains(where: { $0.key == name && $0.frees == true }) { lock(true); return }
+        let special = ["Escape": "GoBack", "Return": "Enter", "Delete": "Backspace", "Tab": "Tab", "Left": "ArrowLeft", "Right": "ArrowRight", "Up": "ArrowUp", "Down": "ArrowDown"]
+        if let name, let key = special[name] { emulator.press(key); return }
+        if let text = event.characters, !text.isEmpty, text.allSatisfy({ $0.isASCII && !$0.isNewline }), text.utf8.allSatisfy({ $0 >= 32 && $0 < 127 }) { emulator.type(text) }
+    }
+
+    // While playing, each notch of the wheel presses the WheelUp or WheelDown key.
+    private var wheelSum = 0.0, wheelTime = 0.0
+    private func wheel(_ event: NSEvent) {
+        guard event.momentumPhase.isEmpty, event.timestamp - wheelTime > 0.12 else { return } // one swipe on a trackpad is one notch or a few, not fifty
+        wheelSum += wheelTurn(event)
+        guard abs(wheelSum) >= 1 else { return }
+        let name = wheelSum > 0 ? "WheelUp" : "WheelDown"
+        wheelSum = 0; wheelTime = event.timestamp
+        controls.key(name, down: true); controls.key(name, down: false)
+    }
+
+    // Scrolling drags a finger, like a thumb on a phone.
+    private var scrollFinger: Finger?, scrollEnd: DispatchWorkItem?
+    private func scroll(_ event: NSEvent, _ at: CGPoint) {
+        guard ready, !clicking else { return }
+        let step = event.hasPreciseScrollingDeltas ? 2.0 : 40.0
+        if scrollFinger == nil {
+            guard event.scrollingDeltaY != 0 || event.scrollingDeltaX != 0 else { return }
+            scrollFinger = Finger(id: 0, x: Int(at.x), y: Int(at.y), down: true)
+            emulator.touch([scrollFinger!])
+        }
+        scrollFinger!.x += Int(event.scrollingDeltaX * step); scrollFinger!.y += Int(event.scrollingDeltaY * step)
+        emulator.touch([scrollFinger!])
+        scrollEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            guard let self, var f = self.scrollFinger else { return }
+            f.down = false; self.emulator.touch([f]); self.scrollFinger = nil
+        }
+        scrollEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: end)
+    }
+
+    // MARK: menu
+
+    private func buildMenu() {
+        let bar = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) {
+            let holder = NSMenuItem(), menu = NSMenu(title: title)
+            items.forEach(menu.addItem); holder.submenu = menu; bar.addItem(holder)
+        }
+        func item(_ title: String, _ action: Selector?, _ key: String = "", _ mask: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: key); i.keyEquivalentModifierMask = mask; i.target = target; return i
+        }
+        menu("Octothumb", [item("Hide Octothumb", #selector(NSApplication.hide(_:)), "h"), .separator(), item("Quit Octothumb", #selector(NSApplication.terminate(_:)), "q")])
+        menu("Controls", [item("Lock or Release Mouse (F1)", #selector(toggleLock), target: self), item("Lock Automatically in Matches", #selector(toggleAuto), "l", target: self), .separator(),
+                          item("Show Keys", #selector(toggleKeys), "k", target: self), item("Edit Keys", #selector(toggleEdit), "e", target: self), item("Undo Key Change", #selector(undo), "z", target: self), .separator(),
+                          item("Set Up Mouse…", #selector(calibrate), "u", target: self), item("Aim Faster", #selector(faster), "=", target: self), item("Aim Slower", #selector(slower), "-", target: self)])
+        menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
+                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self)])
+        menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+        NSApp.mainMenu = bar
+    }
+    @objc private func toggleAuto() { autoLock.toggle(); UserDefaults.standard.set(autoLock, forKey: "autoLock") }
+    @objc private func toggleKeys() { stage.keys.isHidden.toggle() }
+    @objc private func toggleEdit() {
+        guard ready else { return }
+        calibrator.cancel()
+        let on = !editor.editing
+        if on { lock(false); keysShown = !stage.keys.isHidden; frameBefore = window.frame }
+        editor.start(on); stage.keys.catchKeys(on)
+        stage.keys.isHidden = !on && !keysShown
+        if on { panel.place(nextTo: window); panel.orderFront(nil) } else {
+            panel.orderOut(nil)
+            if !window.styleMask.contains(.fullScreen) { window.setFrame(frameBefore, display: true) }
+        }
+        window.makeKey(); window.makeFirstResponder(on ? stage.keys : stage.screen)
+        if !on && autoLock && playing && !released { lock(true) }
+    }
+    private var keysShown = false, frameBefore = NSRect.zero
+    @objc private func undo() { if editor.editing { editor.undo() } }
+    @objc private func calibrate() {
+        guard ready, !calibrator.on else { return }
+        if editor.editing { toggleEdit() }
+        lock(false); calibrator.start()
+    }
+    @objc private func faster() { changeAim(1.1) }
+    @objc private func slower() { changeAim(1 / 1.1) }
+    private func changeAim(_ by: Double) {
+        editor.edit("speed") { $0.aim.sensitivity = min(max($0.aim.sensitivity * by, 0.01), 50) }
+    }
+    @objc private func openGame() { let app = controls.layout.app; DispatchQueue.global().async { self.emulator.adb("shell", "monkey -p \(app) -c android.intent.category.LAUNCHER 1") } }
+    @objc private func back() { emulator.press("GoBack") }
+    @objc private func home() { emulator.press("GoHome") }
+    @objc private func recents() { emulator.press("AppSwitch") }
+    @objc private func louder() { emulator.press("AudioVolumeUp") }
+    @objc private func quieter() { emulator.press("AudioVolumeDown") }
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
+        if item.action == #selector(toggleKeys) { item.state = stage.keys.isHidden ? .off : .on }
+        if item.action == #selector(toggleEdit) { item.state = editor.editing ? .on : .off }
+        return true
+    }
+
+    // MARK: window and quitting
+
+    func windowDidResignKey(_ notification: Notification) { calibrator.cancel(); lock(false); controls.releaseAll(); endClick(at: nil) }
+    func windowDidBecomeKey(_ notification: Notification) { if autoLock && playing && !released && !inMenu { lock(true) } }
+    func windowDidChangeOcclusionState(_ notification: Notification) { stage.screen.visible = window.occlusionState.contains(.visible) }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitting else { return .terminateLater }
+        if editor.editing { toggleEdit() }
+        lock(false); quitting = true; ready = false
+        stage.screen.isHidden = true; stage.keys.isHidden = true; stage.spinner.isHidden = false
+        stage.status.isHidden = false; stage.mascot.isHidden = false; stage.status.stringValue = "Shutting Android down…"
+        DispatchQueue.global().async { self.emulator.stop(); RunLoop.main.perform(inModes: [.common, .modalPanel]) { NSApp.reply(toApplicationShouldTerminate: true) } }
+        return .terminateLater
+    }
+}
+
+func fail(_ message: String) -> Never {
+    let alert = NSAlert(); alert.messageText = "Octothumb can't start"; alert.informativeText = message; alert.runModal(); exit(1)
+}
+
+let application = NSApplication.shared
+application.setActivationPolicy(.regular)
+guard let root = projectRoot() else { fail("It can't find the octothumb folder with the Android files. If you moved or renamed that folder, run scripts/build.sh in it again.") }
+let file = root.appending(path: "controls/freefire.json")
+let delegate: App
+do { delegate = App(root: root, editor: Editor(profiles: try Profiles(file: file))) } catch { fail("It can't read its files in \(root.path). If macOS asked about that folder, turn it on for Octothumb in System Settings > Privacy & Security > Files & Folders.\n\n\(error.localizedDescription)") }
+application.delegate = delegate
+signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN)
+let signals = [SIGINT, SIGTERM].map { number in
+    let s = DispatchSource.makeSignalSource(signal: number, queue: .main); s.setEventHandler { RunLoop.main.perform { application.terminate(nil) } }; s.resume(); return s
+}
+application.run()
