@@ -38,9 +38,14 @@ struct Home {
     // The choices for this Mac. Android and the game need about as much again outside this, so half the Mac's memory is the most.
     static func memoryChoices(_ mac: UInt64 = macMemory) -> [Int] { [2048, 3072, 4096, 6144, 8192, 12288, 16384].filter { UInt64($0) << 20 <= mac / 2 } }
 
+    // Android's picture height. Widths follow: every size is 16 to 9.
+    static let heights = [720, 900, 1080]
+
     // Describes the pretend phone. Safe to call every time: it never changes a phone that is already there,
-    // apart from giving it a microphone and telling Android where the folder is now, in case it was moved.
-    func prepare(memory: UInt64 = Home.macMemory) throws {
+    // apart from its resolution, giving it a microphone, and telling Android where the folder is now, in case it was moved.
+    func prepare(memory: UInt64 = Home.macMemory, height: Int = Emulator.screen.height) throws {
+        // The density grows with the picture, so everything on the screen keeps its size.
+        let screen = ["hw.lcd.width": height * 16 / 9, "hw.lcd.height": height, "hw.lcd.density": height * 320 / 900]
         let files = FileManager.default, avd = folder.appending(path: ".android/avd"), phone = avd.appending(path: "octo.avd")
         try files.createDirectory(at: phone, withIntermediateDirectories: true)
         try files.createDirectory(at: folder.appending(path: "logs"), withIntermediateDirectories: true)
@@ -49,7 +54,9 @@ struct Home {
         let config = phone.appending(path: "config.ini")
         if let now = try? String(contentsOf: config, encoding: .utf8) {
             // Phones from before 0.4 had no microphone at all.
-            let better = now.replacingOccurrences(of: "hw.audioInput=no\n", with: "hw.audioInput=yes\n")
+            let better = now.replacingOccurrences(of: "hw.audioInput=no\n", with: "hw.audioInput=yes\n").components(separatedBy: "\n").map { line in
+                let name = String(line.prefix { $0 != "=" }); return screen[name].map { "\(name)=\($0)" } ?? line
+            }.joined(separator: "\n")
             if better != now { try better.write(to: config, atomically: true, encoding: .utf8) }
             return
         }
@@ -66,9 +73,9 @@ struct Home {
         disk.dataPartition.size=32G
         hw.gpu.enabled=yes
         hw.gpu.mode=host
-        hw.lcd.width=\(Emulator.screen.width)
-        hw.lcd.height=\(Emulator.screen.height)
-        hw.lcd.density=320
+        hw.lcd.width=\(height * 16 / 9)
+        hw.lcd.height=\(height)
+        hw.lcd.density=\(height * 320 / 900)
         hw.lcd.vsync=60
         hw.keyboard=yes
         hw.mainKeys=no

@@ -57,10 +57,6 @@ final class ScreenView: NSView {
         metal.isOpaque = true
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: Emulator.screen.width, height: Emulator.screen.height, mipmapped: false)
-        t.storageMode = .shared
-        t.usage = [.shaderRead, .renderTarget] // what MetalFX may ask for
-        textures = (0..<3).map { _ in device.makeTexture(descriptor: t)! }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func makeBackingLayer() -> CALayer { metal }
@@ -84,10 +80,17 @@ final class ScreenView: NSView {
     // Called on the network thread for every new picture.
     func show(_ pixels: UnsafeRawPointer, madeAt: UInt64) {
         drawLock.lock(); defer { drawLock.unlock() }
+        let real = Emulator.real
+        if textures.isEmpty { // the first picture: now Android's resolution is known
+            let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: real.width, height: real.height, mipmapped: false)
+            t.storageMode = .shared
+            t.usage = [.shaderRead, .renderTarget] // what MetalFX may ask for
+            textures = (0..<3).map { _ in device.makeTexture(descriptor: t)! }
+        }
         turn = (turn + 1) % textures.count
-        let size = MTLRegionMake2D(0, 0, Emulator.screen.width, Emulator.screen.height)
+        let size = MTLRegionMake2D(0, 0, real.width, real.height)
         // Copy first, so Android can't change the picture while it's being drawn.
-        textures[turn].replace(region: size, mipmapLevel: 0, withBytes: pixels, bytesPerRow: Emulator.screen.width * 4)
+        textures[turn].replace(region: size, mipmapLevel: 0, withBytes: pixels, bytesPerRow: real.width * 4)
         if visible { draw(madeAt) }
     }
     private func redraw() { drawLock.lock(); draw(0); drawLock.unlock() }
@@ -112,7 +115,7 @@ final class ScreenView: NSView {
 
     private func draw(_ madeAt: UInt64) {
         autoreleasepool {
-            guard let drawable = metal.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+            guard !textures.isEmpty, let drawable = metal.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
             let picture = enlarge(textures[turn], drawable.texture.width, drawable.texture.height, commands) ?? textures[turn]
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = drawable.texture

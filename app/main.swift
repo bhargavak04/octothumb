@@ -122,7 +122,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func startAndroid(first: Bool = false) {
-        do { try place.prepare() } catch { started("Octothumb can't write in \(place.folder.path): \(error.localizedDescription)"); return }
+        do { try place.prepare(height: height) } catch { started("Octothumb can't write in \(place.folder.path): \(error.localizedDescription)"); return }
         if first { stage.status.stringValue = "Starting Android for the first time. This takes a minute or two…" }
         controls.onFree = { [weak self] in guard let self, self.locked else { return }; self.lock(false); self.inMenu = true }
 
@@ -377,8 +377,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let i = item(size == 0 ? "Automatic (\(Home.usualMemory() / 1024) GB)" : "\(size / 1024) GB", #selector(chooseMemory), target: self); i.tag = size; choices.addItem(i)
         }
         memoryItem.submenu = choices
+        let sizeItem = NSMenuItem(title: "Resolution", action: nil, keyEquivalent: ""), sizes = NSMenu(title: "Resolution")
+        for (size, note) in zip(Home.heights, ["fastest", "usual", "sharpest"]) { let i = item("\(size)p (\(note))", #selector(chooseHeight), target: self); i.tag = size; sizes.addItem(i) }
+        sizeItem.submenu = sizes
         menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
-                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), item("Use Microphone", #selector(toggleMicrophone), target: self), memoryItem])
+                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), item("Use Microphone", #selector(toggleMicrophone), target: self), sizeItem, memoryItem])
         menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self), item("Show Speed", #selector(toggleSpeed), "i", target: self)])
         menu("Help", [item("Save Report…", #selector(saveReport), target: self), item("Octothumb on GitHub", #selector(openGitHub), target: self)])
         NSApp.mainMenu = bar
@@ -405,7 +408,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var about: [String] {
         func system(_ name: String) -> String { var n = 0; sysctlbyname(name, nil, &n, nil, 0); guard n > 1 else { return "?" }; var c = [CChar](repeating: 0, count: n); sysctlbyname(name, &c, &n, nil, 0); return String(cString: c) }
         return ["Octothumb \(Updates.mine)", "\(system("hw.model")), \(system("machdep.cpu.brand_string")), \(Home.macMemory >> 30) GB, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
-                "Android memory \(memory ?? Home.usualMemory()) MB\(memory == nil ? " (automatic)" : ""), sharper picture \(stage.screen.sharper ? "on" : "off")"]
+                "Android memory \(memory ?? Home.usualMemory()) MB\(memory == nil ? " (automatic)" : ""), \(height)p, sharper picture \(stage.screen.sharper ? "on" : "off")"]
     }
     @objc private func saveReport() {
         lock(false)
@@ -456,11 +459,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard choice != memory else { return }
         memory = choice; UserDefaults.standard.set(choice, forKey: "memory")
         guard emulator.memory != nil, emulator.memory != choice ?? Home.usualMemory() else { return } // not started yet, or back to what it has now
-        let size = (choice ?? Home.usualMemory()) / 1024, alert = NSAlert()
+        let size = (choice ?? Home.usualMemory()) / 1024
+        offerRestart("Restart to give Android \(size) GB?", size * 4 > Int(Home.macMemory >> 30) ? "\n\nThis is a lot for this Mac. If everything gets slow, choose less." : "")
+    }
+    private var height = (UserDefaults.standard.object(forKey: "resolution") as? Int).flatMap { Home.heights.contains($0) ? $0 : nil } ?? Emulator.screen.height
+    @objc private func chooseHeight(_ item: NSMenuItem) {
+        guard item.tag != height else { return }
+        height = item.tag; UserDefaults.standard.set(height, forKey: "resolution")
+        guard ready, Emulator.real.height != height else { return } // not started yet, or back to what it has now
+        offerRestart("Restart to play at \(height)p?", "")
+    }
+    private func offerRestart(_ question: String, _ more: String) {
         lock(false)
-        alert.messageText = "Restart to give Android \(size) GB?"
-        alert.informativeText = "This closes your game. If you choose Later, it changes the next time you open Octothumb."
-            + (size * 4 > Int(Home.macMemory >> 30) ? "\n\nThis is a lot for this Mac. If everything gets slow, choose less." : "")
+        let alert = NSAlert(); alert.messageText = question
+        alert.informativeText = "This closes your game. If you choose Later, it changes the next time you open Octothumb." + more
         alert.addButton(withTitle: "Restart"); alert.addButton(withTitle: "Later")
         alert.beginSheetModal(for: window) { [weak self] answer in if answer == .alertFirstButtonReturn { self?.reopen = true; NSApp.terminate(nil) } }
     }
@@ -528,6 +540,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if item.action == #selector(toggleSpeed) { item.state = speedTimer == nil ? .off : .on }
         if item.action == #selector(toggleChecks) { item.state = checksUpdates ? .on : .off }
         if item.action == #selector(toggleSharper) { item.state = stage.screen.sharper ? .on : .off; return ScreenView.canSharpen }
+        if item.action == #selector(chooseHeight) { item.state = item.tag == height ? .on : .off }
         if item.action == #selector(chooseMemory) { item.state = item.tag == (memory ?? 0) ? .on : .off }
         if item.action == #selector(toggleKeys) { item.state = stage.keys.isHidden ? .off : .on }
         if item.action == #selector(toggleGameKeys) { item.state = gameKeys ? .on : .off; return editor.layout.playingMarks.isEmpty && !editor.isEmpty }

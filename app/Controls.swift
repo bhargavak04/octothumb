@@ -285,7 +285,7 @@ final class Controls {
         guard dx != 0 || dy != 0 else { return }
         func later() { lateX += dx; lateY += dy }
         lookedAt = ProcessInfo.processInfo.systemUptime
-        let moveX = dx * layout.aim.sensitivity, moveY = dy * layout.aim.sensitivity * (layout.aim.vertical ?? 1)
+        let moveX = dx * speed, moveY = dy * speed * (layout.aim.vertical ?? 1)
         let fire = layout.buttons.first { $0.type == .drag && buttonFingers[$0.key] != nil }
         let home = fire.map { ($0.x, $0.y) } ?? aimHome
         var finger = fire.map { buttonFingers[$0.key]! } ?? aim
@@ -317,7 +317,7 @@ final class Controls {
         let wanted = turned + moveX
         turned = min(max(wanted, even(area.left - startX)), even(area.right - startX)); fresh = false
         if curve != nil, stays.isEmpty, wanted != turned { // a very fast flick goes on after the next landing
-            lateX += (wanted - turned) / layout.aim.sensitivity
+            lateX += (wanted - turned) / speed
             DispatchQueue.main.asyncAfter(deadline: .now() + Controls.frame) { [weak self] in self?.look(dx: 0, dy: 0) }
         }
         aimY = min(max(aimY + moveY, area.top), area.bottom)
@@ -327,6 +327,9 @@ final class Controls {
         if curve != nil, fire == nil { startAgainWhenStill() }
     }
 
+    // Free Fire turns by Android's real pixels: 1.2 times as fast at 1080p as at 900p. This evens it out, so the aim
+    // feels the same at every resolution. Other games may not do that, and only Free Fire's keymap has a curve.
+    private var speed: Double { layout.aim.sensitivity * (curve == nil ? 1 : Double(Emulator.screen.height) / Double(Emulator.real.height)) }
     private var curve: Double? { layout.aim.curve.flatMap { $0 > 0 ? $0 : nil } }
     // Finger distance to even steps, and back.
     private func even(_ d: Double) -> Double { curve.map { d + d * abs(d) / (2 * $0) } ?? d }
@@ -354,7 +357,7 @@ final class Controls {
             guard let self, self.landings == landing, self.waking < Controls.awake else { return }
             let fire = self.layout.buttons.first { $0.type == .drag && self.buttonFingers[$0.key] != nil }
             guard var f = fire.map({ self.buttonFingers[$0.key]! }) ?? self.aim, f.id == self.aimFinger else { return }
-            let fast = 20.0, speed = self.layout.aim.sensitivity
+            let fast = 20.0, speed = self.speed
             if self.waking < 2, abs(self.uneven(self.lateX * speed)) > fast || abs(self.lateY * speed) > fast { self.waking = Controls.awake }
             else if self.waking == 0 { self.waking = 1; self.wakeSoon(landing, in: 0.02) }
             else if self.waking == 3 { self.waking = Controls.awake }
@@ -523,7 +526,7 @@ func similarity(_ pixels: UnsafeRawPointer, _ mark: Layout.Mark) -> Double {
             var sum = 0
             for k in 0..<4 { // average four pixels in each square
                 let x = mark.x + (gx * 2 + k % 2) * mark.width / (grid * 2), y = mark.y + (gy * 2 + k / 2) * mark.height / (grid * 2)
-                let at = (y * Emulator.screen.width + x) * 4
+                let spot = Emulator.pixel(x, y), at = (spot.y * Emulator.real.width + spot.x) * 4
                 sum += Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2])
             }
             seen.append(Double(sum) / 12)

@@ -125,18 +125,29 @@ do { var l = layout; l.scripts = []; l.buttons = [.init(name: "Gloo", key: "Q", 
     _ = press("Q"); shows = true; wait(600); shows = false; check(press("WheelUp") == 195, "when the game gave the gun back by itself, wheel up does not reload")
     _ = press("Q"); shows = true; controls.key("WheelUp", down: true); controls.key("WheelUp", down: false); wait(60); sent = []; _ = press("Q"); wait(500); check(cards() == 0, "taking out another wall stops the tapping"); controls.sees = nil }
 only(.init(name: "a", key: "F", x: 1000, y: 450)); controls.layout.aim.vertical = 0.5; controls.look(dx: 10, dy: 20); check(sent.last!.x == 1120 && sent.last!.y == 520, "up and down can have its own speed")
+Emulator.real = (1920, 1080); controls.releaseAll(); controls.look(dx: 30, dy: 0); let far = sent.last!.x; Emulator.real = Emulator.screen
+controls.releaseAll(); controls.look(dx: 30, dy: 0); check(far == sent.last!.x, "a game without a measured curve keeps its aim at every resolution")
 do { var a = Layout.Aim(x: 0, y: 0, sensitivity: 0.5); func near(_ p: Double, _ q: Double) -> Bool { abs(p - q) < 1e-9 }
     check(near(a.speedX, 0.5) && near(a.speedY, 0.5), "X and Y start the same"); a.speedX = 0.6; check(near(a.speedX, 0.6) && near(a.speedY, 0.5), "changing X leaves Y alone")
     a.speedY = 0.8; check(near(a.speedX, 0.6) && near(a.speedY, 0.8), "changing Y leaves X alone"); a.sensitivity *= 1.1; check(near(a.speedX, 0.66) && near(a.speedY, 0.88), "faster changes both") }
 var odd = layout; odd.buttons = [.init(name: "x", key: "Q", x: .infinity, y: 99999, x2: -5)]; odd.tidy(); check(odd.buttons[0].x < 1600 && odd.buttons[0].y == 899 && odd.buttons[0].x2 == 0 && odd.buttons.count == 3, "a broken keymap file is made safe, and old scripts are kept")
 // Telling a match from a menu, on a made-up screen.
-let size = Emulator.screen.width * Emulator.screen.height * 4, screen = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
-func draw(_ m: Layout.Mark) { for y in 0..<m.height { for x in 0..<m.width { for c in 0..<3 { screen[((m.y + y) * Emulator.screen.width + m.x + x) * 4 + c] = UInt8(m.pattern[y * 24 / m.height * 24 + x * 24 / m.width]) } } } }
+let size = 1920 * 1080 * 4, screen = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+func draw(_ m: Layout.Mark) { // the button as it looks at Android's resolution
+    let r = Emulator.real
+    for py in 0..<r.height { let y = (2 * py + 1) * 450 / r.height - m.y; guard (0..<m.height).contains(y) else { continue }
+        for px in 0..<r.width { let x = (2 * px + 1) * 800 / r.width - m.x; guard (0..<m.width).contains(x) else { continue }
+            for c in 0..<3 { screen[(py * r.width + px) * 4 + c] = UInt8(m.pattern[y * 24 / m.height * 24 + x * 24 / m.width]) } } }
+}
 let real = try! JSONDecoder().decode(Layout.self, from: Data(contentsOf: URL(filePath: "controls/freefire.json"))).playingMarks
 func see(_ names: [String]) -> Bool { screen.update(repeating: 20, count: size); for n in names { draw(real.first { $0.name == n }!) }; return isPlaying(screen, real) }
-check(see(["fire button", "settings gear", "quick chat"]), "gear, fire and chat buttons together mean playing")
-check(!see(["fire button", "settings gear"]), "a menu over the middle of the screen counts as a menu")
-check(!see(["fire button", "settings gear", "quick chat close"]), "so does the open chat panel")
+for r in [(1600, 900), (1280, 720), (1920, 1080)] { Emulator.real = r
+    check(see(["fire button", "settings gear", "quick chat"]), "gear, fire and chat buttons together mean playing")
+    check(!see(["fire button", "settings gear"]), "a menu over the middle of the screen counts as a menu")
+    check(!see(["fire button", "settings gear", "quick chat close"]), "so does the open chat panel")
+}
+Emulator.real = (1280, 720); check(Emulator.pixel(1599, 899) == (1279, 719) && Emulator.pixel(800, 450) == (640, 360), "touches land on the same spot at every resolution")
+Emulator.real = Emulator.screen
 // Even aiming. This is how Free Fire turns, as measured: a finger lands where the game first sees it, its first
 // 15 pixels do nothing if it goes slowly, and then each pixel turns more the further the finger is from where it landed.
 // The game here draws 30 pictures a second.
@@ -168,6 +179,9 @@ for (dx, n) in [(1.0, 5), (2.0, 60), (20.0, 60), (-20.0, 60), (150.0, 10), (-150
     let t = play(dx, n), want = dx * Double(n)
     check(abs(t - want) < abs(want) * 0.04 + 5, "\(Int(dx)) a frame turns evenly: wanted \(Int(want)), got \(Int(t))")
 }
+for r in [(1280, 720), (1920, 1080)] { Emulator.real = r // the game turns by real pixels
+    let t = play(20, 60) * Double(r.1) / 900; check(abs(t - 1200) < 53, "the aim is as fast at \(r.1)p as at 900p: wanted 1200, got \(Int(t))") }
+Emulator.real = Emulator.screen
 let firing = play(20, 30, fire: true); check(abs(firing - 600) < 24, "and while firing: wanted 600, got \(Int(firing))")
 sent = []; for _ in 0..<12 { controls.look(dx: 50, dy: 0); wait(5) }; wait(300)
 check(down() == 1 && abs(sent.last!.x - 1205) <= 24, "a resting finger goes back to its start"); controls.releaseAll(); wait(60)

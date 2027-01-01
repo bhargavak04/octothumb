@@ -4,7 +4,10 @@ struct Finger { var id: Int; var x: Int; var y: Int; var down: Bool }
 
 // Starts and stops Android, and sends it touches and keys.
 final class Emulator {
+    // Keys, mouse and keymaps always count in this size, so they fit at every resolution.
     static let screen = (width: 1600, height: 900)
+    // How many pixels Android really draws. connect() asks Android.
+    static var real = screen
     let root: URL
     private var process: Process?
     private(set) var port = 5554, controlPort = 8554 // Android's usual ones; start() picks others if another app has them
@@ -12,7 +15,6 @@ final class Emulator {
     private var grpc: GRPC?
     private var input: UInt32 = 0
     private(set) var pixels: UnsafeMutableRawPointer?
-    let byteCount = Emulator.screen.width * Emulator.screen.height * 4
     var onFrame: ((_ madeAtMicroseconds: UInt64) -> Void)?
     var onStopped: (() -> Void)?
 
@@ -85,6 +87,11 @@ final class Emulator {
     private func connect() -> String? {
         guard let token = running()?.token else { return "Android is running without Octothumb's control channel. Close it and try again." }
         guard let g = GRPC(port: UInt16(controlPort), token: token) else { return "Could not connect to Android." }
+        // The phone may still be open from last time, with another resolution than the one chosen since.
+        let said = (adb("shell", "wm size")?.split(whereSeparator: { !$0.isNumber }) ?? []).prefix(2).compactMap { Int($0) }
+        guard said.count == 2, said[0] * 9 == said[1] * 16 else { return "Android's screen has a size Octothumb doesn't know. Quit and open Octothumb again." }
+        Self.real = (said[0], said[1])
+        let byteCount = Self.real.width * Self.real.height * 4
         // One block of memory both programs can see: Android writes pictures, we read them.
         let name = "/octothumb.\(getpid())" // must be exactly the same text on both sides
         let fd = octo_shm_open(name)
@@ -100,7 +107,7 @@ final class Emulator {
         let pictures = g.open("streamScreenshot") { [weak self] reply in
             if named { named = false; shm_unlink(name) } // both sides have it open; drop the name
             let image = Fields(reply), size = Fields(image.blobs[1] ?? Data())
-            guard size.ints[3] == UInt64(Emulator.screen.width), size.ints[4] == UInt64(Emulator.screen.height) else { return }
+            guard size.ints[3] == UInt64(Emulator.real.width), size.ints[4] == UInt64(Emulator.real.height) else { return }
             self?.onFrame?(image.ints[6] ?? 0)
         }
         g.send(pictures, format, last: true)
@@ -137,12 +144,18 @@ final class Emulator {
         return nil
     }
 
+    // The pixel Android really has at a place on the 1600x900 map.
+    static func pixel(_ x: Int, _ y: Int) -> (x: Int, y: Int) {
+        ((2 * x + 1) * real.width / (2 * screen.width), (2 * y + 1) * real.height / (2 * screen.height)) // from middle to middle
+    }
+
     func touch(_ fingers: [Finger]) {
         guard let grpc, !fingers.isEmpty else { return }
         var event = Message()
         for f in fingers {
             var t = Message()
-            t.int(1, min(max(f.x, 0), Emulator.screen.width - 1)); t.int(2, min(max(f.y, 0), Emulator.screen.height - 1))
+            let at = Self.pixel(min(max(f.x, 0), Self.screen.width - 1), min(max(f.y, 0), Self.screen.height - 1))
+            t.int(1, at.x); t.int(2, at.y)
             t.int(3, f.id); t.int(4, f.down ? 512 : 0); t.int(7, 1)
             event.message(1, t)
         }

@@ -94,12 +94,12 @@ final class Calibrator: ObservableObject {
 
     // The scenery as light and dark steps from left to right. The character and the buttons are left out.
     static func view(_ raw: UnsafeRawPointer) -> [Float] {
-        let p = raw.assumingMemoryBound(to: UInt8.self), wide = Emulator.screen.width; var o: [Float] = []
+        let p = raw.assumingMemoryBound(to: UInt8.self); var o: [Float] = []
         for y in stride(from: 110, to: 400, by: 24) {
             var last: Float?
             for x in stride(from: 390, to: 1130, by: 20) {
                 if (x > 570 && x < 790 && y > 300) || (x > 960 && y > 240 && y < 390) || (x > 640 && x < 960 && y < 120) { last = nil; continue }
-                var s = 0; for dy in stride(from: 0, to: 20, by: 5) { for dx in stride(from: 0, to: 20, by: 5) { let a = ((y + dy) * wide + x + dx) * 4; s += Int(p[a]) + Int(p[a + 1]) + Int(p[a + 2]) } }
+                var s = 0; for dy in stride(from: 0, to: 20, by: 5) { for dx in stride(from: 0, to: 20, by: 5) { let spot = Emulator.pixel(x + dx, y + dy), a = (spot.y * Emulator.real.width + spot.x) * 4; s += Int(p[a]) + Int(p[a + 1]) + Int(p[a + 2]) } }
                 let now = Float(s) / 48; if let last { o.append(min(max(now - last, -50), 50)) }; last = now
             }
         }
