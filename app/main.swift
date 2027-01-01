@@ -1,11 +1,15 @@
 import AppKit
 import SwiftUI
 
+// Text over the game that lets clicks through to it.
+final class Caption: NSTextField { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
+
 // Keeps the picture 16:9 and centred, with black around it in full screen.
 final class Stage: NSView {
     let screen = ScreenView(frame: .zero), keys: KeysOverlay
     let status = NSTextField(labelWithString: "Starting Android…"), spinner = NSProgressIndicator()
-    let hint = NSTextField(labelWithString: "")
+    let hint = Caption(labelWithString: "")
+    let speed = Caption(labelWithString: ""), update = NSButton(title: "", target: nil, action: nil)
     let mascot = NSImageView(image: Bundle.main.image(forResource: "octothumb") ?? NSImage())
 
     init(editor: Editor) {
@@ -19,7 +23,10 @@ final class Stage: NSView {
         keys.isHidden = true; screen.isHidden = true
         hint.textColor = .white; hint.font = .systemFont(ofSize: 15, weight: .semibold); hint.alignment = .center; hint.isHidden = true
         hint.wantsLayer = true; hint.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor; hint.layer?.cornerRadius = 8
-        for view in [screen, keys, mascot, status, spinner, hint] { addSubview(view) }
+        speed.textColor = .white; speed.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium); speed.alignment = .center; speed.isHidden = true
+        speed.wantsLayer = true; speed.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.6).cgColor; speed.layer?.cornerRadius = 4
+        update.bezelStyle = .rounded; update.appearance = NSAppearance(named: .darkAqua); update.isHidden = true
+        for view in [screen, keys, mascot, status, spinner, hint, speed, update] { addSubview(view) }
         mascot.wantsLayer = true
         let float = CABasicAnimation(keyPath: "transform.translation.y")
         float.fromValue = -6; float.toValue = 6; float.duration = 1.4; float.autoreverses = true; float.repeatCount = .infinity
@@ -36,6 +43,8 @@ final class Stage: NSView {
         mascot.frame = NSRect(x: bounds.midX - 120, y: bounds.midY - 40, width: 240, height: 240)
         status.frame = NSRect(x: 40, y: bounds.midY - 120, width: bounds.width - 80, height: 60)
         hint.frame = NSRect(x: bounds.midX - 190, y: box.minY + box.height * 0.72, width: 380, height: 24)
+        speed.frame = NSRect(x: box.maxX - 272, y: box.minY + 4, width: 268, height: 16)
+        update.sizeToFit(); update.setFrameOrigin(NSPoint(x: bounds.midX - update.frame.width / 2, y: bounds.midY - 175))
         spinner.frame = NSRect(x: bounds.midX - 12, y: bounds.midY - 125, width: 24, height: 24)
     }
 }
@@ -74,6 +83,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        stage.update.target = self; stage.update.action = #selector(getUpdate)
+        if checksUpdates { Updates.check(updateSource) { [weak self] in self?.updateFound($0) } }
+        if UserDefaults.standard.bool(forKey: "showSpeed") { toggleSpeed() }
         stage.screen.sharper = UserDefaults.standard.bool(forKey: "sharper")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Octothumb"
@@ -128,9 +140,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.stage.status.stringValue = "Still starting. If macOS asks about the Downloads folder, click Allow."
         }
         // Keeps a small speed log in logs/app.log, one line every 5 seconds.
-        let log = place.folder.appending(path: "logs/app.log")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
-        out = try? FileHandle(forWritingTo: log)
+        out = logs.fresh("app")
+        out?.write(Data((Date().formatted(date: .numeric, time: .standard) + "\n" + about.joined(separator: "\n") + "\n").utf8))
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self, self.ready else { return }
             let time = Date().formatted(date: .omitted, time: .standard)
@@ -144,7 +155,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         out?.write(Data((problem ?? "connected").utf8 + [10]))
         if let problem { stage.status.stringValue = problem; return }
         ready = true
-        stage.status.isHidden = true; stage.mascot.isHidden = true
+        stage.status.isHidden = true; stage.mascot.isHidden = true; stage.update.isHidden = true // it stays in the menu
         stage.screen.isHidden = false
         window.makeFirstResponder(stage.screen)
         DispatchQueue.global().async {
@@ -354,7 +365,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         func item(_ title: String, _ action: Selector?, _ key: String = "", _ mask: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: key); i.keyEquivalentModifierMask = mask; i.target = target; return i
         }
-        menu("Octothumb", [item("Hide Octothumb", #selector(NSApplication.hide(_:)), "h"), .separator(), item("Quit Octothumb", #selector(NSApplication.terminate(_:)), "q")])
+        updateItem = item("Check for Updates…", #selector(checkNow), target: self)
+        menu("Octothumb", [item("About Octothumb", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), updateItem, item("Check When Opening", #selector(toggleChecks), target: self), .separator(), item("Hide Octothumb", #selector(NSApplication.hide(_:)), "h"), .separator(), item("Quit Octothumb", #selector(NSApplication.terminate(_:)), "q")])
         menu("Controls", [item("Lock or Release Mouse (F1)", #selector(toggleLock), target: self), item("Lock Automatically in Matches", #selector(toggleAuto), "l", target: self), .separator(),
                           item("Show Keys", #selector(toggleKeys), "k", target: self), item("Use Game Keys", #selector(toggleGameKeys), "j", target: self), item("Edit Keys", #selector(toggleEdit), "e", target: self), item("Undo Key Change", #selector(undo), "z", target: self), .separator(),
                           item("Set Up Mouse…", #selector(calibrate), "u", target: self), item("Aim Faster", #selector(faster), "=", target: self), item("Aim Slower", #selector(slower), "-", target: self)])
@@ -365,10 +377,76 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         memoryItem.submenu = choices
         menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
                          item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), memoryItem])
-        menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self)])
+        menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self), item("Show Speed", #selector(toggleSpeed), "i", target: self)])
+        menu("Help", [item("Save Report…", #selector(saveReport), target: self), item("Octothumb on GitHub", #selector(openGitHub), target: self)])
         NSApp.mainMenu = bar
     }
     @objc private func toggleAuto() { autoLock.toggle(); UserDefaults.standard.set(autoLock, forKey: "autoLock") }
+    // MARK: speed, reports and updates
+
+    private var speedTimer: Timer?
+    @objc private func toggleSpeed() {
+        let on = speedTimer == nil
+        UserDefaults.standard.set(on, forKey: "showSpeed")
+        speedTimer?.invalidate(); speedTimer = nil
+        stage.speed.isHidden = true
+        guard on else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.stage.speed.isHidden = !self.ready
+            if self.ready { self.stage.speed.stringValue = self.stage.screen.stats.live() }
+        }
+        RunLoop.main.add(timer, forMode: .common); speedTimer = timer
+    }
+
+    private lazy var logs = Logs(folder: place.folder.appending(path: "logs"))
+    private var about: [String] {
+        func system(_ name: String) -> String { var n = 0; sysctlbyname(name, nil, &n, nil, 0); guard n > 1 else { return "?" }; var c = [CChar](repeating: 0, count: n); sysctlbyname(name, &c, &n, nil, 0); return String(cString: c) }
+        return ["Octothumb \(Updates.mine)", "\(system("hw.model")), \(system("machdep.cpu.brand_string")), \(Home.macMemory >> 30) GB, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+                "Android memory \(memory ?? Home.usualMemory()) MB\(memory == nil ? " (automatic)" : ""), sharper picture \(stage.screen.sharper ? "on" : "off")"]
+    }
+    @objc private func saveReport() {
+        lock(false)
+        let panel = NSSavePanel(); panel.preventsApplicationTerminationWhenModal = false
+        panel.nameFieldStringValue = "Octothumb report \(Logs.stamp(Date())).txt"
+        panel.message = "The report has Octothumb's logs: speed, errors, and the names of the apps you opened in Android. Your name and logins are not in it."
+        panel.beginSheetModal(for: window) { [weak self] answer in
+            guard let self, answer == .OK, let file = panel.url else { return }
+            do { try self.logs.report(about: self.about).write(to: file, atomically: true, encoding: .utf8); NSWorkspace.shared.activateFileViewerSelecting([file]) } catch { NSAlert(error: error).beginSheetModal(for: self.window) }
+        }
+    }
+    @objc private func openGitHub() { NSWorkspace.shared.open(URL(string: "https://github.com/bhargavak04/octothumb")!) }
+
+    private var updateItem: NSMenuItem!, newVersion: String?
+    private let updateSource = ProcessInfo.processInfo.environment["OCTOTHUMB_UPDATES"].flatMap(URL.init) ?? Updates.question // another place for tests
+    private var checksUpdates: Bool { UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true }
+    @objc private func toggleChecks() { UserDefaults.standard.set(!checksUpdates, forKey: "checkUpdates") }
+    // Shown on the starting screen and in the menu, never over a game.
+    private func updateFound(_ answer: Updates.Answer) {
+        guard case .newer(let version) = answer else { return }
+        newVersion = version
+        updateItem.title = "Get Octothumb \(version)…"
+        stage.update.title = "Octothumb \(version) is out. See what's new"; stage.update.isHidden = ready; stage.needsLayout = true
+    }
+    @objc private func getUpdate() { lock(false); NSWorkspace.shared.open(Updates.page) }
+    @objc private func checkNow() {
+        if newVersion != nil { getUpdate(); return }
+        lock(false)
+        Updates.check(updateSource) { [weak self] answer in
+            guard let self else { return }
+            self.updateFound(answer)
+            let alert = NSAlert()
+            switch answer {
+            case .newer(let version):
+                alert.messageText = "Octothumb \(version) is out"; alert.informativeText = "You have \(Updates.mine). Your games, logins and keymaps stay when you replace the app."
+                alert.addButton(withTitle: "See What's New"); alert.addButton(withTitle: "Later")
+            case .latest: alert.messageText = "You have the newest version"; alert.informativeText = "Octothumb \(Updates.mine)"
+            case .unknown: alert.messageText = "Couldn't check for updates"; alert.informativeText = "GitHub didn't answer. Try again later."
+            }
+            alert.beginSheetModal(for: self.window) { if case .newer = answer, $0 == .alertFirstButtonReturn { self.getUpdate() } }
+        }
+    }
+
     @objc private func toggleSharper() { stage.screen.sharper.toggle(); UserDefaults.standard.set(stage.screen.sharper, forKey: "sharper") }
     // Android gets its memory when it starts, so a new choice needs a restart.
     @objc private func chooseMemory(_ item: NSMenuItem) {
@@ -430,6 +508,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func quieter() { emulator.press("AudioVolumeDown") }
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
+        if item.action == #selector(toggleSpeed) { item.state = speedTimer == nil ? .off : .on }
+        if item.action == #selector(toggleChecks) { item.state = checksUpdates ? .on : .off }
         if item.action == #selector(toggleSharper) { item.state = stage.screen.sharper ? .on : .off; return ScreenView.canSharpen }
         if item.action == #selector(chooseMemory) { item.state = item.tag == (memory ?? 0) ? .on : .off }
         if item.action == #selector(toggleKeys) { item.state = stage.keys.isHidden ? .off : .on }

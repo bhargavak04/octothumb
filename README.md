@@ -57,7 +57,14 @@ Esc closes most menus. If a menu isn't noticed, press `` ` ``, or make its key a
 - **Memory** (Android > Memory): how much of the Mac's memory Android gets, up to half. Automatic is 4 GB, or 3 GB on Macs with less than 16. A new amount needs a restart, and the app offers one.
   Android uses about 4 GB on top of this, so choose less if the whole Mac gets slow.
 - **Sharper Picture** (Window > Sharper Picture): enlarges the game with Apple's MetalFX. It looks a little crisper and adds about 4 ms of delay on an M4. It is off at first, and does nothing when the window is smaller than the game's picture.
+- **Show Speed** (⌘I): pictures a second, how long a picture takes from Android to your screen, and the longest gap in the last two seconds. 60 fps means gaps of 17 ms; a gap over about 50 ms is a stutter you can feel. It says "still picture" when nothing moves.
 - **Other Android apps** can stay open: if one uses the connections Octothumb normally takes, Octothumb picks others.
+
+## When something goes wrong
+
+- **Help > Save Report** makes one text file with Octothumb's last logs. Attach it to an [issue](https://github.com/bhargavak04/octothumb/issues) and say what happened, and when.
+  It leaves out your name, your Mac's name and your logins. It does list the apps you opened in Android, so read it before you share it.
+- **Updates:** when it opens, Octothumb asks GitHub for the newest version number and shows a button if there is one. It sends nothing about you and installs nothing by itself. To stop it, turn off Octothumb > Check When Opening.
 
 ## Other games and Android
 
@@ -105,9 +112,9 @@ Garena may treat scripts that give an edge in a match as cheating. Check its rul
 
 - `scripts/build.sh` builds the app, and with `--release` a zip to share. `scripts/test.sh` checks everything that works without Android.
 - To keep Android somewhere else, set `OCTOTHUMB_HOME` to a folder.
-- `app/`: `Home` knows where everything is, `Setup` downloads Android, `Emulator` starts it, `GRPC` and `Protobuf` talk to it, `ScreenView` draws, `Controls` turns keys into fingers,
+- `app/`: `Home` knows where everything is, `Setup` downloads Android, `Emulator` starts it, `GRPC` and `Protobuf` talk to it, `ScreenView` draws, `Controls` turns keys into fingers, `Logs` keeps the logs and makes reports, `Updates` looks for a new version,
   `KeysOverlay`, `Editor` and `EditorPanel` are the key editor.
-- `logs/app.log` gets a speed line every 5 seconds.
+- `logs/app.log` gets a speed line every 5 seconds. The logs of the last 10 starts are kept.
 
 ## Licence
 

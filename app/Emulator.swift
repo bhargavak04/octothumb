@@ -53,22 +53,19 @@ final class Emulator {
             guard let pair = stride(from: 5554, through: 5584, by: 2).first(where: { !Self.taken($0) && !Self.taken($0 + 1) }),
                   let control = (8554...8600).first(where: { !Self.taken($0) }) else { return "Other Android apps are using all the connections Octothumb needs. Close them and open Octothumb again." }
             port = pair; controlPort = control
-            let log = root.appending(path: "logs/emulator.log")
-            try? FileManager.default.createDirectory(at: root.appending(path: "logs"), withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: log.path, contents: nil)
             let p = Process()
             p.executableURL = root.appending(path: ".sdk/emulator/emulator")
             p.arguments = ["-avd", "octo", "-port", "\(port)", "-gpu", "host", "-no-metrics", "-no-snapshot",
                            "-no-window", "-grpc", "\(controlPort)", "-grpc-use-token"] + (memory.map { ["-memory", "\($0)"] } ?? [])
             p.environment = environment
-            if let out = try? FileHandle(forWritingTo: log) { p.standardOutput = out; p.standardError = out }
+            if let out = Logs(folder: root.appending(path: "logs")).fresh("emulator") { p.standardOutput = out; p.standardError = out }
             do { try p.run() } catch { return "Could not start Android: \(error.localizedDescription)" }
             process = p
         }
         // Keep asking "have you finished starting?" until yes, a crash, or ten minutes.
         let startedAt = Date()
         while adb("shell", "getprop", "sys.boot_completed") != "1" {
-            if let p = process, !p.isRunning { return "Android stopped while starting. See logs/emulator.log" }
+            if let p = process, !p.isRunning { return "Android stopped while starting. Quit and open Octothumb again. If it keeps happening, choose Help > Save Report." }
             if Date().timeIntervalSince(startedAt) > 600 { return "Android did not start in ten minutes. Quit and open Octothumb again" + (root.path.contains("/Downloads/") ? ", and click Allow if macOS asks about the folder." : ". If it happens again, restart the Mac.") }
             Thread.sleep(forTimeInterval: 0.5)
         }

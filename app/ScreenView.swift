@@ -12,7 +12,7 @@ final class ScreenView: NSView {
     private var textures: [MTLTexture] = []
     private var turn = 0
     private let drawLock = NSLock()
-    var visible = true
+    var visible = true { didSet { if visible && !oldValue { redraw() } } } // a still picture sends nothing new, so draw the last one
     // Enlarges the game with Apple's MetalFX, which is sharper than plain stretching but takes the graphics chip longer.
     var sharper = false { didSet { redraw() } }
     static let canSharpen = MTLCreateSystemDefaultDevice().map(MTLFXSpatialScalerDescriptor.supportsDevice) ?? false
@@ -158,10 +158,21 @@ final class ScreenView: NSView {
 final class Stats {
     private let lock = NSLock()
     private var shown: [Double] = [], ages: [Double] = []
+    private var recent: [(at: Double, age: Double)] = [] // the last two seconds, for the speed display
     func add(shownAt: Double, madeAt: UInt64) {
         guard shownAt > 0 else { return } // skipped: a newer picture replaced it
         let offset = Date().timeIntervalSince1970 - CACurrentMediaTime()
-        lock.lock(); shown.append(shownAt); ages.append((shownAt + offset) * 1000 - Double(madeAt) / 1000); lock.unlock()
+        let age = (shownAt + offset) * 1000 - Double(madeAt) / 1000
+        lock.lock(); shown.append(shownAt); ages.append(age)
+        recent.append((shownAt, age)); if recent.count > 400 { recent.removeFirst(200) }
+        lock.unlock()
+    }
+    // For the speed display. Android sends a picture only when something changes, so a still screen has no speed.
+    func live(_ now: Double = CACurrentMediaTime()) -> String {
+        lock.lock(); recent.removeAll { $0.at < now - 2 }; let r = recent.sorted { $0.at < $1.at }; lock.unlock()
+        guard r.count > 10, let first = r.first, let last = r.last, now - last.at < 0.5 else { return "still picture" }
+        let gap = zip(r.dropFirst(), r).map { $0.at - $1.at }.max()! * 1000, ages = r.map(\.age).sorted()
+        return String(format: "%.0f fps   delay %.0f ms   longest gap %.0f ms", Double(r.count - 1) / (last.at - first.at), ages[ages.count / 2], gap)
     }
     // Reports since the last call.
     func report() -> String {

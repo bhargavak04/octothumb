@@ -38,4 +38,26 @@ for six in [false, true] {
     let (s, port) = listen(six); check(port > 0 && Emulator.taken(port), "a port another app uses is noticed (IPv\(six ? 6 : 4))")
     close(s); check(!Emulator.taken(port), "and is free again afterwards")
 }
+// Logs: each start keeps the earlier ones, up to a limit, and a report hides who the player is.
+let logs = Logs(folder: folder.appending(path: "logs"))
+try! FileManager.default.createDirectory(at: logs.folder, withIntermediateDirectories: true)
+for day in 10...24 { try! "day \(day)".write(to: logs.folder.appending(path: "app 2026-01-\(day) 10.00.00.log"), atomically: true, encoding: .utf8) }
+try! "mine".write(to: logs.folder.appending(path: "app notes.log"), atomically: true, encoding: .utf8)
+logs.fresh("app")!.write(Data("first start".utf8)); logs.fresh("app")!.write(Data("second start".utf8))
+check(logs.older("app").count == Logs.kept, "the last \(Logs.kept) logs are kept")
+check((try? String(contentsOf: logs.older("app")[0], encoding: .utf8)) == "first start", "the log from last time is still there")
+check(FileManager.default.fileExists(atPath: logs.folder.path + "/app notes.log"), "other files are left alone")
+try! "INFO path \(NSHomeDirectory())/x\nandroidboot.qemu.adb.pubkey=QAAA\nSending adb public key [QAAAAB me@mac]\ngrpc.token=abc\nlast line".write(to: logs.folder.appending(path: "emulator.log"), atomically: true, encoding: .utf8)
+let report = logs.report(about: ["Octothumb 9"])
+check(report.contains("second start") && report.contains("first start") && report.contains("last line") && report.contains("Octothumb 9"), "a report has the last starts")
+check(!report.contains(NSHomeDirectory()) && !report.contains(NSUserName()) && !report.contains("QAAA") && !report.contains("abc"), "but no name, folder or key")
+check(Logs.clean("Sam Lee on Sams-Mac.local, sams-mac", home: "/Users/sam", user: "samlee", person: "Sam Lee", mac: "Sams-Mac.local") == "(removed) on (removed), (removed)", "and not the Mac's name")
+// Updates
+func answer(_ tag: String, _ mine: String) -> Updates.Answer { Updates.read(Data("{\"tag_name\":\"\(tag)\"}".utf8), mine: mine) }
+check(answer("v0.3", "0.2") == .newer("0.3") && answer("v0.10", "0.9") == .newer("0.10") && answer("v1.0", "0.9") == .newer("1.0"), "a newer version is noticed")
+check(answer("v0.2", "0.2") == .latest && answer("v0.1", "0.2") == .latest, "the same or an older one is not")
+check(answer("nightly", "0.2") == .unknown && Updates.read(Data("oops".utf8), mine: "0.2") == .unknown, "a strange answer is ignored")
+var got: Updates.Answer?; Updates.check(server.appending(path: "missing"), mine: "0.2") { got = $0 }
+let until = Date().addingTimeInterval(10); while got == nil && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+check(got == .unknown, "no answer from GitHub does no harm")
 exit(failures == 0 ? 0 : 1)
