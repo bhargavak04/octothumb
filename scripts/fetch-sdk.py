@@ -2,7 +2,7 @@
 Run only after reading and accepting https://developer.android.com/studio/terms"""
 import hashlib, os, subprocess, sys, urllib.request
 import xml.etree.ElementTree as ET
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("OCTOTHUMB_HOME") or os.path.expanduser("~/Library/Application Support/Octothumb")
 SDK, DL = os.path.join(ROOT, ".sdk"), os.path.join(ROOT, ".downloads")
 BASE = "https://dl.google.com/android/repository/"
 IMAGE = "system-images;android-36;google_apis_playstore;arm64-v8a"

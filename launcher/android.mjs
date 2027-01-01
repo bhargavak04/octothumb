@@ -1,14 +1,15 @@
 // Small helpers for talking to Android. You don't need to change this file.
 import { spawn, execFile } from 'node:child_process';
 import { openSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const ROOT = join(import.meta.dirname, '..');
+const ROOT = process.env.OCTOTHUMB_HOME ?? join(homedir(), 'Library/Application Support/Octothumb');
 const DEVICE = 'emulator-5554';
 
-// Keep Android's files inside this project folder.
+// Use Octothumb's own Android.
 const env = {
   ...process.env,
   ANDROID_SDK_ROOT: join(ROOT, '.sdk'),

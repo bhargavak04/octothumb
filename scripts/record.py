@@ -1,7 +1,7 @@
 """Records a whole play session. Usage: python3 scripts/record.py [minutes]
 Every 5 seconds: FPS, late frames, memory, CPU. Written to logs/session-<time>.csv; stops when the game closes."""
 import os, re, subprocess, sys, time
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("OCTOTHUMB_HOME") or os.path.expanduser("~/Library/Application Support/Octothumb")
 ADB = os.path.join(ROOT, ".sdk/platform-tools/adb")
 GAME = "com.dts.freefiremax"
 def run(*c):

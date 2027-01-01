@@ -1,7 +1,7 @@
 """Measures how smoothly the front app draws. Usage: python3 scripts/fps.py [seconds]
 Asks Android's screen compositor (SurfaceFlinger) when each frame was really shown."""
 import os, re, subprocess, sys, time
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("OCTOTHUMB_HOME") or os.path.expanduser("~/Library/Application Support/Octothumb")
 ADB = os.path.join(ROOT, ".sdk/platform-tools/adb")
 def sh(cmd): return subprocess.run([ADB, "-s", "emulator-5554", "shell", cmd], capture_output=True, text=True, timeout=20).stdout
 secs = int(sys.argv[1]) if len(sys.argv) > 1 else 45
