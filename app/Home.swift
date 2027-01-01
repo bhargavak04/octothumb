@@ -32,9 +32,15 @@ struct Home {
     private static let image = "system-images/android-36/google_apis_playstore/arm64-v8a"
     var missing: [Part] { parts.filter { !FileManager.default.fileExists(atPath: folder.appending(path: $0.proof).path) } }
 
+    // How much of the Mac's memory Android may use, in megabytes.
+    static let macMemory = ProcessInfo.processInfo.physicalMemory
+    static func usualMemory(_ mac: UInt64 = macMemory) -> Int { mac >= 15 << 30 ? 4096 : 3072 }
+    // The choices for this Mac. Android and the game need about as much again outside this, so half the Mac's memory is the most.
+    static func memoryChoices(_ mac: UInt64 = macMemory) -> [Int] { [2048, 3072, 4096, 6144, 8192, 12288, 16384].filter { UInt64($0) << 20 <= mac / 2 } }
+
     // Describes the pretend phone. Safe to call every time: it never changes a phone that is already there,
     // apart from telling Android where the folder is now, in case it was moved.
-    func prepare(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) throws {
+    func prepare(memory: UInt64 = Home.macMemory) throws {
         let files = FileManager.default, avd = folder.appending(path: ".android/avd"), phone = avd.appending(path: "octo.avd")
         try files.createDirectory(at: phone, withIntermediateDirectories: true)
         try files.createDirectory(at: folder.appending(path: "logs"), withIntermediateDirectories: true)
@@ -50,7 +56,7 @@ struct Home {
         abi.type=arm64-v8a
         hw.cpu.arch=arm64
         hw.cpu.ncore=4
-        hw.ramSize=\(memory >= 15 << 30 ? 4096 : 3072)
+        hw.ramSize=\(Self.usualMemory(memory))
         vm.heapSize=512
         disk.dataPartition.size=32G
         hw.gpu.enabled=yes

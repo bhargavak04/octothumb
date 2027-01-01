@@ -52,6 +52,13 @@ Android, your games and your keymaps are in `~/Library/Application Support/Octot
 When a menu covers the middle of the screen, the mouse is freed so you can click. It locks again when the menu closes.
 Esc closes most menus. If a menu isn't noticed, press `` ` ``, or make its key an "Open a menu" key in the editor.
 
+## Speed and picture
+
+- **Memory** (Android > Memory): how much of the Mac's memory Android gets, up to half. Automatic is 4 GB, or 3 GB on Macs with less than 16. A new amount needs a restart, and the app offers one.
+  Android uses about 4 GB on top of this, so choose less if the whole Mac gets slow.
+- **Sharper Picture** (Window > Sharper Picture): enlarges the game with Apple's MetalFX. It looks a little crisper and adds about 4 ms of delay on an M4. It is off at first, and does nothing when the window is smaller than the game's picture.
+- **Other Android apps** can stay open: if one uses the connections Octothumb normally takes, Octothumb picks others.
+
 ## Other games and Android
 
 - **Play Store** (⌘P): install any game. **Android Settings** (⌘,). **Home** (⇧⌘H): swipe up there for all apps. **Free Fire** (⌘G).

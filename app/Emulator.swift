@@ -7,6 +7,8 @@ final class Emulator {
     static let screen = (width: 1600, height: 900)
     let root: URL
     private var process: Process?
+    private(set) var port = 5554, controlPort = 8554 // Android's usual ones; start() picks others if another app has them
+    var memory: Int? // megabytes for Android; nil leaves the phone's own setting
     private var grpc: GRPC?
     private var input: UInt32 = 0
     private(set) var pixels: UnsafeMutableRawPointer?
@@ -31,7 +33,7 @@ final class Emulator {
     func adb(_ arguments: String..., seconds: Double = 5) -> String? {
         let p = Process(), pipe = Pipe()
         p.executableURL = root.appending(path: ".sdk/platform-tools/adb")
-        p.arguments = ["-s", "emulator-5554"] + arguments
+        p.arguments = ["-s", "emulator-\(port)"] + arguments
         p.environment = environment
         p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
@@ -44,14 +46,20 @@ final class Emulator {
 
     // Boots Android and connects. Runs on a background thread. Returns an error message, or nil when ready.
     func start() -> String? {
-        if adb("get-state") == nil {
+        if let mine = running() { // still open from last time
+            port = mine.port; controlPort = mine.controlPort
+        } else {
+            // Another Android app may be using the usual ports. Then ours takes the next free ones.
+            guard let pair = stride(from: 5554, through: 5584, by: 2).first(where: { !Self.taken($0) && !Self.taken($0 + 1) }),
+                  let control = (8554...8600).first(where: { !Self.taken($0) }) else { return "Other Android apps are using all the connections Octothumb needs. Close them and open Octothumb again." }
+            port = pair; controlPort = control
             let log = root.appending(path: "logs/emulator.log")
             try? FileManager.default.createDirectory(at: root.appending(path: "logs"), withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: log.path, contents: nil)
             let p = Process()
             p.executableURL = root.appending(path: ".sdk/emulator/emulator")
-            p.arguments = ["-avd", "octo", "-port", "5554", "-gpu", "host", "-no-metrics", "-no-snapshot",
-                           "-no-window", "-grpc", "8554", "-grpc-use-token"]
+            p.arguments = ["-avd", "octo", "-port", "\(port)", "-gpu", "host", "-no-metrics", "-no-snapshot",
+                           "-no-window", "-grpc", "\(controlPort)", "-grpc-use-token"] + (memory.map { ["-memory", "\($0)"] } ?? [])
             p.environment = environment
             if let out = try? FileHandle(forWritingTo: log) { p.standardOutput = out; p.standardError = out }
             do { try p.run() } catch { return "Could not start Android: \(error.localizedDescription)" }
@@ -61,7 +69,7 @@ final class Emulator {
         let startedAt = Date()
         while adb("shell", "getprop", "sys.boot_completed") != "1" {
             if let p = process, !p.isRunning { return "Android stopped while starting. See logs/emulator.log" }
-            if Date().timeIntervalSince(startedAt) > 600 { return "Android did not start. Quit and open Octothumb again, and click Allow if macOS asks about the folder." }
+            if Date().timeIntervalSince(startedAt) > 600 { return "Android did not start in ten minutes. Quit and open Octothumb again" + (root.path.contains("/Downloads/") ? ", and click Allow if macOS asks about the folder." : ". If it happens again, restart the Mac.") }
             Thread.sleep(forTimeInterval: 0.5)
         }
         // Free Fire runs at 60 instead of 30 pictures a second without Android's extra graphics layer (ANGLE).
@@ -76,8 +84,8 @@ final class Emulator {
     }
 
     private func connect() -> String? {
-        guard let token = accessToken() else { return "Android is running without Octothumb's control channel. Close it and try again." }
-        guard let g = GRPC(port: 8554, token: token) else { return "Could not connect to Android." }
+        guard let token = running()?.token else { return "Android is running without Octothumb's control channel. Close it and try again." }
+        guard let g = GRPC(port: UInt16(controlPort), token: token) else { return "Could not connect to Android." }
         // One block of memory both programs can see: Android writes pictures, we read them.
         let name = "/octothumb.\(getpid())" // must be exactly the same text on both sides
         let fd = octo_shm_open(name)
@@ -101,16 +109,31 @@ final class Emulator {
         return nil
     }
 
-    // The emulator writes its secret token to a file only this user can read.
-    private func accessToken() -> String? {
+    // Is an app on this Mac listening on this port?
+    static func taken(_ port: Int) -> Bool {
+        func answers(_ family: Int32, _ address: UnsafePointer<sockaddr>, _ size: Int) -> Bool {
+            let s = socket(family, SOCK_STREAM, 0); defer { Darwin.close(s) }
+            return Darwin.connect(s, address, socklen_t(size)) == 0
+        }
+        var four = sockaddr_in(); four.sin_family = sa_family_t(AF_INET); four.sin_port = in_port_t(port).bigEndian; four.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var six = sockaddr_in6(); six.sin6_family = sa_family_t(AF_INET6); six.sin6_port = in_port_t(port).bigEndian; six.sin6_addr = in6addr_loopback
+        return withUnsafePointer(to: &four) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { answers(AF_INET, $0, MemoryLayout<sockaddr_in>.size) } }
+            || withUnsafePointer(to: &six) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { answers(AF_INET6, $0, MemoryLayout<sockaddr_in6>.size) } }
+    }
+
+    // Our own Android, if it is running. The emulator writes its ports and its secret token to a file only this user can read.
+    // Other apps' Androids have files there too, so the folder must be ours.
+    private func running() -> (port: Int, controlPort: Int, token: String)? {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/TemporaryItems/avd/running")
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "ini" {
             guard let pid = Int32(file.deletingPathExtension().lastPathComponent.dropFirst(4)), kill(pid, 0) == 0,
                   let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             let lines = text.split(separator: "\n")
-            guard lines.contains("port.serial=5554"), lines.contains("grpc.port=8554") else { continue }
-            if let line = lines.first(where: { $0.hasPrefix("grpc.token=") }) { return String(line.dropFirst(11)) }
+            func value(_ name: String) -> String? { lines.first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) } }
+            guard value("avd.dir") == root.path + "/.android/avd/octo.avd", let port = value("port.serial").flatMap({ Int($0) }),
+                  let control = value("grpc.port").flatMap({ Int($0) }), let token = value("grpc.token") else { continue }
+            return (port, control, token)
         }
         return nil
     }
@@ -144,7 +167,7 @@ final class Emulator {
         if let now = adb("shell", "dumpsys activity activities | grep -m1 topResumedActivity").flatMap({ name($0[...]) }) { changed(now) }
         let p = Process(), pipe = Pipe()
         p.executableURL = root.appending(path: ".sdk/platform-tools/adb")
-        p.arguments = ["-s", "emulator-5554", "logcat", "-b", "events", "-v", "raw", "-T", "1", "-s", "wm_set_resumed_activity:I"]
+        p.arguments = ["-s", "emulator-\(port)", "logcat", "-b", "events", "-v", "raw", "-T", "1", "-s", "wm_set_resumed_activity:I"]
         p.environment = environment; p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
         var rest = ""
         pipe.fileHandleForReading.readabilityHandler = { handle in

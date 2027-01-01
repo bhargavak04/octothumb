@@ -60,6 +60,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var released = false                    // the player let go by hand; wait until the match screen goes away
     private var inMenu = false                      // a key that opens a menu freed the mouse
     private var autoLock = UserDefaults.standard.object(forKey: "autoLock") as? Bool ?? true
+    private var memory = (UserDefaults.standard.object(forKey: "memory") as? Int).flatMap { Home.memoryChoices().contains($0) ? $0 : nil } // nil: automatic
     private var clicking = false
     private var frames = 0, sameAnswer = 0, playing = false
     private var activity: NSObjectProtocol?
@@ -73,6 +74,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        stage.screen.sharper = UserDefaults.standard.bool(forKey: "sharper")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Octothumb"
         window.contentAspectRatio = NSSize(width: 16, height: 9)
@@ -113,6 +115,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Otherwise macOS slows down the app, and Android with it, whenever another window is in front.
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .latencyCritical], reason: "Playing")
+        emulator.memory = memory ?? Home.usualMemory()
         emulator.onFrame = { [weak self] madeAt in self?.frame(madeAt) }
         emulator.onStopped = { [weak self] in DispatchQueue.main.async { self?.stopped() } }
         DispatchQueue.global(qos: .userInitiated).async {
@@ -355,12 +358,40 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu("Controls", [item("Lock or Release Mouse (F1)", #selector(toggleLock), target: self), item("Lock Automatically in Matches", #selector(toggleAuto), "l", target: self), .separator(),
                           item("Show Keys", #selector(toggleKeys), "k", target: self), item("Use Game Keys", #selector(toggleGameKeys), "j", target: self), item("Edit Keys", #selector(toggleEdit), "e", target: self), item("Undo Key Change", #selector(undo), "z", target: self), .separator(),
                           item("Set Up Mouse…", #selector(calibrate), "u", target: self), item("Aim Faster", #selector(faster), "=", target: self), item("Aim Slower", #selector(slower), "-", target: self)])
+        let memoryItem = NSMenuItem(title: "Memory", action: nil, keyEquivalent: ""), choices = NSMenu(title: "Memory")
+        for size in [0] + Home.memoryChoices() { // 0: automatic
+            let i = item(size == 0 ? "Automatic (\(Home.usualMemory() / 1024) GB)" : "\(size / 1024) GB", #selector(chooseMemory), target: self); i.tag = size; choices.addItem(i)
+        }
+        memoryItem.submenu = choices
         menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
-                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self)])
-        menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+                         item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), memoryItem])
+        menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self)])
         NSApp.mainMenu = bar
     }
     @objc private func toggleAuto() { autoLock.toggle(); UserDefaults.standard.set(autoLock, forKey: "autoLock") }
+    @objc private func toggleSharper() { stage.screen.sharper.toggle(); UserDefaults.standard.set(stage.screen.sharper, forKey: "sharper") }
+    // Android gets its memory when it starts, so a new choice needs a restart.
+    @objc private func chooseMemory(_ item: NSMenuItem) {
+        let choice = item.tag == 0 ? nil : item.tag
+        guard choice != memory else { return }
+        memory = choice; UserDefaults.standard.set(choice, forKey: "memory")
+        guard emulator.memory != nil, emulator.memory != choice ?? Home.usualMemory() else { return } // not started yet, or back to what it has now
+        let size = (choice ?? Home.usualMemory()) / 1024, alert = NSAlert()
+        lock(false)
+        alert.messageText = "Restart to give Android \(size) GB?"
+        alert.informativeText = "This closes your game. If you choose Later, it changes the next time you open Octothumb."
+            + (size * 4 > Int(Home.macMemory >> 30) ? "\n\nThis is a lot for this Mac. If everything gets slow, choose less." : "")
+        alert.addButton(withTitle: "Restart"); alert.addButton(withTitle: "Later")
+        alert.beginSheetModal(for: window) { [weak self] answer in if answer == .alertFirstButtonReturn { self?.reopen = true; NSApp.terminate(nil) } }
+    }
+    private var reopen = false
+    // Waits until this copy has quit, then opens the app again.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard reopen else { return }
+        let p = Process(); p.executableURL = URL(filePath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 $0 2>/dev/null; do sleep 0.2; done; open \"$1\"", "\(getpid())", Bundle.main.bundlePath]
+        try? p.run()
+    }
     @objc private func toggleKeys() { stage.keys.isHidden.toggle() }
     @objc private func toggleEdit() {
         guard ready else { return }
@@ -399,6 +430,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func quieter() { emulator.press("AudioVolumeDown") }
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
+        if item.action == #selector(toggleSharper) { item.state = stage.screen.sharper ? .on : .off; return ScreenView.canSharpen }
+        if item.action == #selector(chooseMemory) { item.state = item.tag == (memory ?? 0) ? .on : .off }
         if item.action == #selector(toggleKeys) { item.state = stage.keys.isHidden ? .off : .on }
         if item.action == #selector(toggleGameKeys) { item.state = gameKeys ? .on : .off; return editor.layout.playingMarks.isEmpty && !editor.isEmpty }
         if item.action == #selector(toggleEdit) { item.state = editor.editing ? .on : .off }

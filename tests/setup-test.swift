@@ -22,4 +22,20 @@ check(first.contains("hw.ramSize=3072"), "an 8 GB Mac gives Android less memory"
 try! good.prepare(memory: 16 << 30); check(try! String(contentsOfFile: ini, encoding: .utf8) == first, "a phone that exists is never changed")
 let moved = Home(folder: folder.appending(path: "moved")); try! FileManager.default.moveItem(at: good.folder, to: moved.folder); try! moved.prepare()
 check(try! String(contentsOfFile: moved.folder.path + "/.android/avd/octo.ini", encoding: .utf8).contains("/moved/.android/avd/octo.avd"), "after moving the folder, Android knows the new place")
+check(Home.memoryChoices(8 << 30) == [2048, 3072, 4096] && Home.memoryChoices(16 << 30).last == 8192, "Android can get at most half the Mac's memory")
+check(Home.memoryChoices(8 << 30).contains(Home.usualMemory(8 << 30)) && Home.memoryChoices(16 << 30).contains(Home.usualMemory(16 << 30)), "the automatic amount is one of the choices")
+// Another app listening on a port must be noticed, on both kinds of address.
+func listen(_ six: Bool) -> (Int32, Int) {
+    let s = socket(six ? AF_INET6 : AF_INET, SOCK_STREAM, 0); var a = sockaddr_in6(), n = socklen_t(six ? MemoryLayout<sockaddr_in6>.size : MemoryLayout<sockaddr_in>.size)
+    withUnsafeMutablePointer(to: &a) { p in
+        if six { p.pointee.sin6_family = sa_family_t(AF_INET6); p.pointee.sin6_addr = in6addr_loopback }
+        else { p.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_family = sa_family_t(AF_INET); $0.pointee.sin_addr.s_addr = inet_addr("127.0.0.1") } }
+        p.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = bind(s, $0, n); _ = Darwin.listen(s, 4); getsockname(s, $0, &n) }
+    }
+    return (s, Int(in_port_t(bigEndian: a.sin6_port))) // the port is at the same place in both kinds
+}
+for six in [false, true] {
+    let (s, port) = listen(six); check(port > 0 && Emulator.taken(port), "a port another app uses is noticed (IPv\(six ? 6 : 4))")
+    close(s); check(!Emulator.taken(port), "and is free again afterwards")
+}
 exit(failures == 0 ? 0 : 1)

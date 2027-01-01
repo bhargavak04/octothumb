@@ -1,5 +1,6 @@
 import AppKit
 import Metal
+import MetalFX
 import QuartzCore
 
 // Shows Android's picture with Metal and passes mouse and keys on.
@@ -12,6 +13,10 @@ final class ScreenView: NSView {
     private var turn = 0
     private let drawLock = NSLock()
     var visible = true
+    // Enlarges the game with Apple's MetalFX, which is sharper than plain stretching but takes the graphics chip longer.
+    var sharper = false { didSet { redraw() } }
+    static let canSharpen = MTLCreateSystemDefaultDevice().map(MTLFXSpatialScalerDescriptor.supportsDevice) ?? false
+    private var scaler: MTLFXSpatialScaler?, enlarged: MTLTexture?, resizing = false
     var stats = Stats()
 
     var onKey: ((NSEvent, Bool) -> Void)?
@@ -54,6 +59,7 @@ final class ScreenView: NSView {
         layerContentsRedrawPolicy = .never
         let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: Emulator.screen.width, height: Emulator.screen.height, mipmapped: false)
         t.storageMode = .shared
+        t.usage = [.shaderRead, .renderTarget] // what MetalFX may ask for
         textures = (0..<3).map { _ in device.makeTexture(descriptor: t)! }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -64,6 +70,8 @@ final class ScreenView: NSView {
 
     override func layout() { super.layout(); resize() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); resize() }
+    override func viewWillStartLiveResize() { super.viewWillStartLiveResize(); drawLock.lock(); resizing = true; drawLock.unlock() }
+    override func viewDidEndLiveResize() { super.viewDidEndLiveResize(); drawLock.lock(); resizing = false; drawLock.unlock(); redraw() }
     private func resize() {
         let scale = window?.backingScaleFactor ?? 2
         drawLock.lock()
@@ -84,16 +92,35 @@ final class ScreenView: NSView {
     }
     private func redraw() { drawLock.lock(); draw(0); drawLock.unlock() }
 
+    // The picture enlarged to the window's size, or nil when plain stretching is the better choice.
+    private func enlarge(_ picture: MTLTexture, _ width: Int, _ height: Int, _ commands: MTLCommandBuffer) -> MTLTexture? {
+        guard sharper, Self.canSharpen, !resizing, width > picture.width, height > picture.height else { scaler = nil; enlarged = nil; return nil }
+        if scaler?.outputWidth != width || scaler?.outputHeight != height {
+            let d = MTLFXSpatialScalerDescriptor()
+            d.inputWidth = picture.width; d.inputHeight = picture.height; d.outputWidth = width; d.outputHeight = height
+            d.colorTextureFormat = picture.pixelFormat; d.outputTextureFormat = .rgba8Unorm; d.colorProcessingMode = .perceptual
+            scaler = d.makeSpatialScaler(device: device)
+            let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+            t.storageMode = .private; t.usage = (scaler?.outputTextureUsage ?? []).union(.shaderRead)
+            enlarged = scaler == nil ? nil : device.makeTexture(descriptor: t)
+        }
+        guard let scaler, let enlarged else { return nil }
+        scaler.colorTexture = picture; scaler.outputTexture = enlarged
+        scaler.encode(commandBuffer: commands)
+        return enlarged
+    }
+
     private func draw(_ madeAt: UInt64) {
         autoreleasepool {
             guard let drawable = metal.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+            let picture = enlarge(textures[turn], drawable.texture.width, drawable.texture.height, commands) ?? textures[turn]
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = drawable.texture
             pass.colorAttachments[0].loadAction = .dontCare
             pass.colorAttachments[0].storeAction = .store
             let encoder = commands.makeRenderCommandEncoder(descriptor: pass)!
             encoder.setRenderPipelineState(pipeline)
-            encoder.setFragmentTexture(textures[turn], index: 0)
+            encoder.setFragmentTexture(picture, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
             if madeAt > 0 {
