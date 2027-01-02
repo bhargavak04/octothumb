@@ -1,0 +1,31 @@
+# Builds Octothumb, runs its checks and opens it on GitHub's Macs, on older and newer macOS.
+# They can't run Android, so this says nothing about speed.
+name: Test
+on: [push, pull_request, workflow_dispatch]
+permissions: { contents: read }
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: This Mac
+        run: sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize; swiftc --version
+      - name: Build
+        run: scripts/build.sh --release
+      - name: Open it, as someone new would
+        if: success() || failure()
+        run: |
+          build/Octothumb.app/Contents/MacOS/Octothumb > out.txt 2>&1 & app=$!
+          sleep 12; screencapture -x screen.png || true
+          kill -0 $app && echo "still open after 12 seconds" || { cat out.txt; cat ~/Library/Logs/DiagnosticReports/Octothumb* 2>/dev/null | head -150; exit 1; }
+          kill $app
+      - name: Checks
+        if: success() || failure()
+        run: scripts/test.sh
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "screen-${{ matrix.os }}", path: screen.png, if-no-files-found: ignore }
