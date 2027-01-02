@@ -412,7 +412,7 @@ final class Controls {
     func releaseAll() {
         scripts.values.forEach { $0.stop() }; scripts = [:]
         held = []; moveStick(); sprinting = false
-        let fingers = [aim].compactMap { $0 } + buttonFingers.values + taps.values + stays.values.compactMap { $0 }
+        let fingers: [Finger] = [aim].compactMap { $0 } + Array(buttonFingers.values) + Array(taps.values) + stays.values.compactMap { $0 }
         aim = nil; buttonFingers = [:]; stays = [:]; taps = [:]; waiting = []; lateX = 0; lateY = 0
         for var finger in fingers { finger.down = false; send([finger]); give(finger.id) }
     }

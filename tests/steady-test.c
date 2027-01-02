@@ -61,7 +61,7 @@ int main(int n, char **v) {
         glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, seen);
         for (int k = 0; k < W * H * 4; k += 4) if (seen[k] < 100) { if (seen[k + 1] > 100) green++; else black++; }
     }
-    if (n > 1) { printf("     without the grass fix %.1f%% of the leaf is black on this Mac\n", 100.0 * black / (black + green + 1)); return 0; }
+    if (n > 1) { printf("     without the grass fix %.1f%% of the leaf is black on this Mac (%ld black, %ld green, drawn by %s)\n", 100.0 * black / (black + green + 1), black, green, glGetString(GL_RENDERER)); return 0; }
     int good = green > 100000 && black == 0;
     printf("%s no black is left on leaves drawn twice (%ld black, %ld green)\n", good ? "ok  " : "FAIL", black, green);
     return !good;

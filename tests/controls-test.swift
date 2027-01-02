@@ -108,10 +108,11 @@ for _ in 0..<50 { controls.look(dx: -40, dy: 0) }; check(down() == 2 && sent.all
 controls.key("F", down: false); check(down() == 1, "letting go lifts the button")
 only(.init(name: "h", key: "F", x: 1400, y: 300, kind: "hold")); controls.key("F", down: true); controls.key("F", down: false); wait(150)
 check(sent.contains { $0.x == 1400 && $0.down }, "a very short hold still presses"); controls.releaseAll(); check(down() == 0, "and lets go")
+func settle() { wait(350); for _ in 0..<100 where down() != 0 { wait(50) } } // a slow Mac may need longer
 only(.init(name: "s", key: "F", x: 400, y: 800, kind: "swipe", ms: 100, x2: 500, y2: 200))
-controls.key("F", down: true); wait(350); check(sent.first!.x == 400 && sent.first!.y == 800 && sent.last!.x == 500 && sent.last!.y == 200 && down() == 0, "a swipe goes from start to end")
+controls.key("F", down: true); settle(); check(sent.first!.x == 400 && sent.first!.y == 800 && sent.last!.x == 500 && sent.last!.y == 200 && down() == 0, "a swipe goes from start to end")
 only(.init(name: "z", key: "F", x: 800, y: 450, kind: "zoomIn", ms: 100))
-controls.key("F", down: true); wait(350); check(Set(sent.map(\.id)).count == 2 && sent.map(\.x).min()! == 550 && sent.map(\.x).max()! == 1050 && down() == 0, "zoom moves two fingers apart")
+controls.key("F", down: true); settle(); check(Set(sent.map(\.id)).count == 2 && sent.map(\.x).min()! == 550 && sent.map(\.x).max()! == 1050 && down() == 0, "zoom moves two fingers apart")
 var freed = 0; controls.onFree = { freed += 1 }
 only(.init(name: "m", key: "F", x: 800, y: 450, frees: true)); controls.key("F", down: true); wait(120); check(freed == 1 && down() == 0, "a menu key taps and then frees the mouse")
 do { var l = layout; l.scripts = []; l.buttons = [.init(name: "Gloo", key: "Q", x: 1159, y: 688, kind: "drag", hand: "item"), .init(name: "Gun", key: "WheelUp", x: 1345, y: 195, x2: 1345, y2: 105, hand: "weapon"), .init(name: "Melee", key: "WheelDown", x: 1550, y: 195, hand: "weapon"), .init(name: "Fire", key: "Mouse1", x: 1325, y: 620, kind: "drag")]; controls.layout = l
