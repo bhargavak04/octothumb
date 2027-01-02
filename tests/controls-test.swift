@@ -154,12 +154,13 @@ Emulator.real = Emulator.screen
 // The game here draws 30 pictures a second.
 final class Game {
     var turned = 0.0, home = 0, at = 0, id = -1, awake = false
+    let small = 900 / Double(Emulator.real.height) // it counts in real pixels
     func picture(_ fingers: [Finger]) {
         for f in fingers where !f.down && f.id == id { id = -1 }
         guard let f = fingers.last(where: { $0.down }) else { return }
         if f.id != id || fingers.contains(where: { !$0.down && $0.id == f.id }) { id = f.id; home = f.x; at = f.x; awake = false; return }
-        func even(_ x: Int) -> Double { let d = Double(x - home); return d + d * abs(d) / 190 }
-        if !awake { guard abs(f.x - home) > 15 else { at = f.x; return }; awake = true }
+        func even(_ x: Int) -> Double { let d = Double(x - home); return d + d * abs(d) / 190 / small }
+        if !awake { guard Double(abs(f.x - home)) > 15 * small else { at = f.x; return }; awake = true }
         turned += even(f.x) - even(at); at = f.x
     }
 }
@@ -181,7 +182,8 @@ for (dx, n) in [(1.0, 5), (2.0, 60), (20.0, 60), (-20.0, 60), (150.0, 10), (-150
     check(abs(t - want) < abs(want) * 0.04 + 5, "\(Int(dx)) a frame turns evenly: wanted \(Int(want)), got \(Int(t))")
 }
 for r in [(1280, 720), (1920, 1080)] { Emulator.real = r // the game turns by real pixels
-    let t = play(20, 60) * Double(r.1) / 900; check(abs(t - 1200) < 53, "the aim is as fast at \(r.1)p as at 900p: wanted 1200, got \(Int(t))") }
+    for (dx, n) in [(1.0, 5), (2.0, 60), (20.0, 60), (-20.0, 60)] { let t = play(dx, n) * Double(r.1) / 900, want = dx * Double(n)
+        check(abs(t - want) < abs(want) * 0.04 + 5, "\(Int(dx)) a frame is as fast at \(r.1)p as at 900p: wanted \(Int(want)), got \(Int(t))") } }
 Emulator.real = Emulator.screen
 let firing = play(20, 30, fire: true); check(abs(firing - 600) < 24, "and while firing: wanted 600, got \(Int(firing))")
 sent = []; for _ in 0..<12 { controls.look(dx: 50, dy: 0); wait(5) }; wait(300)

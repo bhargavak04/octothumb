@@ -23,7 +23,7 @@ try! good.prepare(memory: 16 << 30); check(try! String(contentsOfFile: ini, enco
 try! first.replacingOccurrences(of: "hw.audioInput=yes", with: "hw.audioInput=no").write(toFile: ini, atomically: true, encoding: .utf8); try! good.prepare(memory: 16 << 30)
 check(try! String(contentsOfFile: ini, encoding: .utf8) == first, "apart from getting a microphone if it had none")
 try! good.prepare(memory: 16 << 30, height: 1080); let big = try! String(contentsOfFile: ini, encoding: .utf8)
-check(big.contains("hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=384\n") && big.contains("hw.ramSize=3072"), "a new resolution changes only the screen")
+check(big.contains("hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=320\n") && big.contains("hw.ramSize=3072"), "a new resolution changes only the screen")
 try! good.prepare(memory: 16 << 30); check(try! String(contentsOfFile: ini, encoding: .utf8) == first, "and it can go back")
 let moved = Home(folder: folder.appending(path: "moved")); try! FileManager.default.moveItem(at: good.folder, to: moved.folder); try! moved.prepare()
 check(try! String(contentsOfFile: moved.folder.path + "/.android/avd/octo.ini", encoding: .utf8).contains("/moved/.android/avd/octo.avd"), "after moving the folder, Android knows the new place")

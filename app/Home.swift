@@ -44,8 +44,8 @@ struct Home {
     // Describes the pretend phone. Safe to call every time: it never changes a phone that is already there,
     // apart from its resolution, giving it a microphone, and telling Android where the folder is now, in case it was moved.
     func prepare(memory: UInt64 = Home.macMemory, height: Int = Emulator.screen.height) throws {
-        // The density grows with the picture, so everything on the screen keeps its size.
-        let screen = ["hw.lcd.width": height * 16 / 9, "hw.lcd.height": height, "hw.lcd.density": height * 320 / 900]
+        // The density stays the same. When it changes, Google Play fetches its own apps again in other sizes and prepares them during the game.
+        let screen = ["hw.lcd.width": height * 16 / 9, "hw.lcd.height": height, "hw.lcd.density": 320]
         let files = FileManager.default, avd = folder.appending(path: ".android/avd"), phone = avd.appending(path: "octo.avd")
         try files.createDirectory(at: phone, withIntermediateDirectories: true)
         try files.createDirectory(at: folder.appending(path: "logs"), withIntermediateDirectories: true)
@@ -75,7 +75,7 @@ struct Home {
         hw.gpu.mode=host
         hw.lcd.width=\(height * 16 / 9)
         hw.lcd.height=\(height)
-        hw.lcd.density=\(height * 320 / 900)
+        hw.lcd.density=320
         hw.lcd.vsync=60
         hw.keyboard=yes
         hw.mainKeys=no

@@ -327,10 +327,12 @@ final class Controls {
         if curve != nil, fire == nil { startAgainWhenStill() }
     }
 
-    // Free Fire turns by Android's real pixels: 1.2 times as fast at 1080p as at 900p. This evens it out, so the aim
-    // feels the same at every resolution. Other games may not do that, and only Free Fire's keymap has a curve.
-    private var speed: Double { layout.aim.sensitivity * (curve == nil ? 1 : Double(Emulator.screen.height) / Double(Emulator.real.height)) }
-    private var curve: Double? { layout.aim.curve.flatMap { $0 > 0 ? $0 : nil } }
+    // Free Fire counts in Android's real pixels: at 1080p it turns 1.2 times as fast as at 900p, its curve bends sooner
+    // and a finger wakes sooner. This evens it out, so the aim feels the same at every resolution. Other games may not
+    // do that, and only Free Fire's keymap has a curve.
+    private var shrink: Double { Double(Emulator.screen.height) / Double(Emulator.real.height) }
+    private var speed: Double { layout.aim.sensitivity * (curve == nil ? 1 : shrink) }
+    private var curve: Double? { layout.aim.curve.flatMap { $0 > 0 ? $0 * shrink : nil } }
     // Finger distance to even steps, and back.
     private func even(_ d: Double) -> Double { curve.map { d + d * abs(d) / (2 * $0) } ?? d }
     private func uneven(_ u: Double) -> Double { curve.map { k in (u < 0 ? -1 : 1) * k * ((1 + 2 * abs(u) / k).squareRoot() - 1) } ?? u }
@@ -357,12 +359,12 @@ final class Controls {
             guard let self, self.landings == landing, self.waking < Controls.awake else { return }
             let fire = self.layout.buttons.first { $0.type == .drag && self.buttonFingers[$0.key] != nil }
             guard var f = fire.map({ self.buttonFingers[$0.key]! }) ?? self.aim, f.id == self.aimFinger else { return }
-            let fast = 20.0, speed = self.speed
+            let fast = 20 * self.shrink, speed = self.speed
             if self.waking < 2, abs(self.uneven(self.lateX * speed)) > fast || abs(self.lateY * speed) > fast { self.waking = Controls.awake }
             else if self.waking == 0 { self.waking = 1; self.wakeSoon(landing, in: 0.02) }
             else if self.waking == 3 { self.waking = Controls.awake }
             else { // slowly: every step needs a picture of its own
-                let side = self.startX + 20 < Controls.aimArea.right ? 1.0 : -1.0, d = side * (self.waking == 1 ? 14 : 18)
+                let side = self.startX + 25 < Controls.aimArea.right ? 1.0 : -1.0, d = side * ((self.waking == 1 ? 14 : 18) * self.shrink).rounded()
                 f.x = Int(self.startX + d); self.turned = self.even(d); self.waking += 1; self.send([f])
                 if let fire { self.buttonFingers[fire.key] = f } else { self.aim = f }
                 self.wakeSoon(landing, in: self.waking == 3 ? Controls.frame : 0.06)
