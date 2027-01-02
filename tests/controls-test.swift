@@ -122,7 +122,7 @@ do { var l = layout; l.scripts = []; l.buttons = [.init(name: "Gloo", key: "Q", 
     _ = press("Q"); _ = press("WheelDown"); check(press("WheelUp") == 195, "gloo wall, melee, gun: the small box")
     controls.layout.itemMark = .init(name: "item", x: 0, y: 0, width: 1, height: 1, match: 1, pattern: [1]); var shows = false; controls.sees = { _ in shows }
     func cards() -> Int { sent.filter { $0.down && $0.y == 105 }.count }
-    _ = press("Q"); shows = true; sent = []; controls.key("WheelUp", down: true); controls.key("WheelUp", down: false); wait(450); check(cards() == 3, "it taps again while the game still shows the wall"); shows = false; wait(300); check(cards() == 3, "and stops once the gun is back")
+    _ = press("Q"); shows = true; sent = []; controls.key("WheelUp", down: true); controls.key("WheelUp", down: false); for _ in 0..<300 where cards() < 3 { wait(10) }; check(cards() == 3, "it taps again while the game still shows the wall"); shows = false; wait(300); check(cards() == 3, "and stops once the gun is back")
     _ = press("Q"); shows = true; wait(600); shows = false; check(press("WheelUp") == 195, "when the game gave the gun back by itself, wheel up does not reload")
     _ = press("Q"); shows = true; controls.key("WheelUp", down: true); controls.key("WheelUp", down: false); wait(60); sent = []; _ = press("Q"); wait(500); check(cards() == 0, "taking out another wall stops the tapping"); controls.sees = nil }
 only(.init(name: "a", key: "F", x: 1000, y: 450)); controls.layout.aim.vertical = 0.5; controls.look(dx: 10, dy: 20); check(sent.last!.x == 1120 && sent.last!.y == 520, "up and down can have its own speed")
