@@ -18,6 +18,7 @@ final class ScreenView: NSView {
     static let canSharpen = MTLCreateSystemDefaultDevice().map(MTLFXSpatialScalerDescriptor.supportsDevice) ?? false
     private var scaler: MTLFXSpatialScaler?, enlarged: MTLTexture?, resizing = false
     var stats = Stats()
+    private(set) lazy var recorder = Recorder(device: device, pipeline: pipeline)
 
     var onKey: ((NSEvent, Bool) -> Void)?
     var onModifiers: ((NSEvent) -> Void)?
@@ -91,6 +92,7 @@ final class ScreenView: NSView {
         let size = MTLRegionMake2D(0, 0, real.width, real.height)
         // Copy first, so Android can't change the picture while it's being drawn.
         textures[turn].replace(region: size, mipmapLevel: 0, withBytes: pixels, bytesPerRow: real.width * 4)
+        recorder?.picture(textures[turn], madeAt: madeAt)
         if visible { draw(madeAt) }
     }
     private func redraw() { drawLock.lock(); draw(0); drawLock.unlock() }

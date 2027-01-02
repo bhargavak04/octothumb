@@ -68,6 +68,12 @@ final class GRPC {
         }
     }
 
+    // Ends a call that would go on for ever.
+    func cancel(_ stream: UInt32) {
+        lock.lock(); handlers[stream] = nil; buffers[stream] = nil; lock.unlock()
+        sendQueue.async { self.write(self.frame(type: 3, flags: 0, stream: stream, self.big(8))) }
+    }
+
     func flush() { sendQueue.sync {} }
     func close() { if socketFD >= 0 { shutdown(socketFD, SHUT_RDWR) } }
 
@@ -162,16 +168,16 @@ final class GRPC {
 
     private func receive(_ stream: UInt32, _ payload: Data) {
         lock.lock()
-        let handler = handlers[stream]
+        guard let handler = handlers[stream] else { lock.unlock(); return }
         var buffer = buffers[stream] ?? Data()
         lock.unlock()
         buffer.append(payload)
         while buffer.count >= 5 {
             let size = number(buffer, 1, 4)
             guard buffer.count >= 5 + size else { break }
-            handler?(Data(buffer.dropFirst(5).prefix(size)))
+            handler(Data(buffer.dropFirst(5).prefix(size)))
             buffer = Data(buffer.dropFirst(5 + size))
         }
-        lock.lock(); buffers[stream] = buffer; lock.unlock()
+        lock.lock(); if handlers[stream] != nil { buffers[stream] = buffer }; lock.unlock()
     }
 }

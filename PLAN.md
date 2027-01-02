@@ -240,3 +240,11 @@ Allow about 20 GB of disk once running (an estimate; 75 GB is free). Everything 
 - The app in front is read from Android's event log, so nothing has to keep asking. Each game's keymaps are in their own folder.
 - Not tested: a real second Mac, an 8 GB Mac, clicking through the first screen by hand, installing another game from the Play Store, upright games.
 - The licence is MIT. Google's terms stay a grey area (see Hard limits), so each person gets Android from Google and decides. Without a paid Apple Developer account, macOS warns people the first time.
+
+## Clips (0.6, 2 January 2027)
+
+- The video chip compresses each picture (`app/Recorder.swift`). About 50 MB stays in memory, and nothing is written until the player saves.
+- Sound comes from the emulator's `streamAudio`, so macOS asks for no permission. Quiet clips are made louder when saved.
+- Open: Android's sound got stuck once (1/15 of the samples, all silent) until the game was left and reopened. Cause unknown; not reproduced by heavy load, 75 seconds of recording, entering a room or 9 sound restarts. Unknown whether the speakers went silent too. `app.log` now says SOUND STUCK when it happens while recording.
+- Speed, one after the other in the practice room: on 55.6, off 54.6, on 55.9 fps; key delay 90, 86, 79 ms. No cost that can be measured. The log showed 60 fps with it on once the Mac had cooled.
+- Fixed: turning recording off could crash or freeze the app, because the video chip's session was closed while it still handed back pictures. The old code froze in 3 of 3 tests; the new one was turned off 1018 times without trouble, and `scripts/test.sh` now does it 80 times.

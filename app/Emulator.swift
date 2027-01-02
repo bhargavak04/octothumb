@@ -170,6 +170,17 @@ final class Emulator {
         grpc.send(grpc.open("setMicrophoneState"), state, last: true)
     }
 
+    // Hands over Android's sound, as 48000 samples a second, left and right, 16 bits each. It is heard as usual meanwhile.
+    private var hearing: UInt32?
+    func listen(_ heard: ((_ samples: Data, _ madeAtMicroseconds: UInt64) -> Void)?) {
+        guard let grpc else { return }
+        if let hearing { grpc.cancel(hearing) }; hearing = nil
+        guard let heard else { return }
+        var format = Message(); format.int(1, 48000); format.int(2, 1); format.int(3, 1)
+        let stream = grpc.open("streamAudio") { reply in let packet = Fields(reply); if let samples = packet.blobs[3], let at = packet.ints[2] { heard(samples, at) } }
+        grpc.send(stream, format, last: true); hearing = stream
+    }
+
     func type(_ text: String) { sendKey { $0.text(5, text) } }
     func press(_ key: String) { sendKey { $0.int(2, 2); $0.text(4, key) } }
     private func sendKey(_ fill: (inout Message) -> Void) {

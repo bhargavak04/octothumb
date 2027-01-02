@@ -43,7 +43,7 @@ final class Stage: NSView {
         screen.frame = box; keys.frame = box
         mascot.frame = NSRect(x: bounds.midX - 120, y: bounds.midY - 40, width: 240, height: 240)
         status.frame = NSRect(x: 40, y: bounds.midY - 120, width: bounds.width - 80, height: 60)
-        hint.frame = NSRect(x: bounds.midX - 190, y: box.minY + box.height * 0.72, width: 380, height: 24)
+        hint.frame = NSRect(x: bounds.midX - 250, y: box.minY + box.height * 0.72, width: 500, height: 24)
         speed.frame = NSRect(x: box.maxX - 272, y: box.minY + 4, width: 268, height: 16)
         update.sizeToFit(); update.setFrameOrigin(NSPoint(x: bounds.midX - update.frame.width / 2, y: bounds.midY - 175))
         spinner.frame = NSRect(x: bounds.midX - 12, y: bounds.midY - 125, width: 24, height: 24)
@@ -146,7 +146,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self, self.ready else { return }
             let time = Date().formatted(date: .omitted, time: .standard)
-            self.out?.write(Data("\(time) \(self.stage.screen.stats.report()) | playing \(self.playing) locked \(self.locked) mouse \(Int(self.rawSum)) raw \(Int(self.fastSum)) sped up\n".utf8)); self.rawSum = 0; self.fastSum = 0
+            self.out?.write(Data("\(time) \(self.stage.screen.stats.report()) | playing \(self.playing) locked \(self.locked) mouse \(Int(self.rawSum)) raw \(Int(self.fastSum)) sped up\(self.stage.screen.recorder?.soundStuck == true ? " | SOUND STUCK" : "")\n".utf8)); self.rawSum = 0; self.fastSum = 0
         }
     }
 
@@ -157,6 +157,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let problem { stage.status.stringValue = problem; return }
         ready = true
         if microphone { askForMicrophone() }
+        if clips { record(true) }
         stage.status.isHidden = true; stage.mascot.isHidden = true; stage.update.isHidden = true // it stays in the menu
         stage.screen.isHidden = false
         window.makeFirstResponder(stage.screen)
@@ -239,9 +240,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             CGWarpMouseCursorPosition(CGPoint(x: middle.x, y: NSScreen.screens[0].frame.height - middle.y))
             CGAssociateMouseAndMouseCursorPosition(0)
             NSCursor.hide()
-            hints += 1; let n = hints // always say how to get the mouse back
-            stage.hint.stringValue = "Mouse locked. Press \(calibrator.on ? "Esc" : shown(editor.lockKey)) to get it back."; stage.hint.isHidden = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.hints == n { self?.stage.hint.isHidden = true } }
+            say("Mouse locked. Press \(calibrator.on ? "Esc" : shown(editor.lockKey)) to get it back.") // always say how
         } else {
             stage.hint.isHidden = true
             CGAssociateMouseAndMouseCursorPosition(1)
@@ -314,6 +313,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let name = keyName(event.keyCode)
         if calibrator.on { if down { name == editor.lockKey || name == "F1" ? calibrator.cancel() : calibrator.key(name) }; return }
         if name == editor.lockKey || name == "F1" { if down && !event.isARepeat { toggleLock() }; return }
+        if locked, clips, name == clipKey, !editor.uses(clipKey) { if down && !event.isARepeat { saveClip() }; return }
         if locked { if let name, !event.isARepeat { controls.key(name, down: down) }; return }
         if isGameKey(name) { if let name, !event.isARepeat { controls.key(name, down: down) }; return }
         guard down else { return }
@@ -382,11 +382,44 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         sizeItem.submenu = sizes
         menu("Android", [item("Open Free Fire", #selector(openGame), "g", target: self), item("Play Store", #selector(playStore), "p", target: self), item("Android Settings", #selector(androidSettings), ",", target: self), .separator(), item("Back", #selector(back), "[", target: self), item("Home", #selector(home), "h", [.command, .shift], target: self),
                          item("Recent Apps", #selector(recents), "r", target: self), .separator(), item("Louder", #selector(louder), "\u{F700}", target: self), item("Quieter", #selector(quieter), "\u{F701}", target: self), .separator(), item("Use Microphone", #selector(toggleMicrophone), target: self), sizeItem, memoryItem])
+        menu("Clips", [item("Keep the Last 30 Seconds", #selector(toggleClips), target: self), item("Save Clip (\(clipKey) While Playing)", #selector(saveClip), "s", target: self), .separator(), item("Show Clips", #selector(showClips), target: self)])
         menu("Window", [item("Minimise", #selector(NSWindow.miniaturize(_:)), "m"), item("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]), .separator(), item("Sharper Picture (MetalFX)", #selector(toggleSharper), target: self), item("Show Speed", #selector(toggleSpeed), "i", target: self)])
         menu("Help", [item("Save Report…", #selector(saveReport), target: self), item("Octothumb on GitHub", #selector(openGitHub), target: self)])
         NSApp.mainMenu = bar
     }
     @objc private func toggleAuto() { autoLock.toggle(); UserDefaults.standard.set(autoLock, forKey: "autoLock") }
+    // MARK: clips
+
+    private var clips = UserDefaults.standard.bool(forKey: "clips")
+    private let clipKey = "B" // only while the mouse is locked, and only if the keymap doesn't use it
+    private let clipFolder = (FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Movies")).appending(path: "Octothumb")
+    private func record(_ on: Bool) {
+        let recorder = stage.screen.recorder
+        recorder?.turn(on)
+        emulator.listen(on ? { recorder?.sound($0, at: $1) } : nil)
+    }
+    @objc private func toggleClips() {
+        clips.toggle(); UserDefaults.standard.set(clips, forKey: "clips")
+        if ready { record(clips) }
+        say(clips ? "Recording. Press \(clipKey) in a match to save the last 30 seconds." : "Recording is off.")
+    }
+    @objc private func saveClip() {
+        guard ready, clips, let recorder = stage.screen.recorder else { return }
+        let stuck = recorder.soundStuck
+        let file = clipFolder.appending(path: "Octothumb \(Logs.stamp(Date())).mp4")
+        say("Saving the last 30 seconds…")
+        recorder.save(to: file) { [weak self] problem in DispatchQueue.main.async { self?.say(problem.map(\.localizedDescription) ?? (stuck ? "Clip saved, but the game's sound is stuck. Leave the game for a few seconds to fix it." : "Clip saved. Find it under Clips > Show Clips.")) } }
+    }
+    @objc private func showClips() {
+        lock(false); try? FileManager.default.createDirectory(at: clipFolder, withIntermediateDirectories: true); NSWorkspace.shared.open(clipFolder)
+    }
+    // A short message over the game.
+    private func say(_ text: String) {
+        hints += 1; let n = hints
+        stage.hint.stringValue = text; stage.hint.isHidden = !ready
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.hints == n { self?.stage.hint.isHidden = true } }
+    }
+
     // MARK: speed, reports and updates
 
     private var speedTimer: Timer?
@@ -408,7 +441,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var about: [String] {
         func system(_ name: String) -> String { var n = 0; sysctlbyname(name, nil, &n, nil, 0); guard n > 1 else { return "?" }; var c = [CChar](repeating: 0, count: n); sysctlbyname(name, &c, &n, nil, 0); return String(cString: c) }
         return ["Octothumb \(Updates.mine)", "\(system("hw.model")), \(system("machdep.cpu.brand_string")), \(Home.macMemory >> 30) GB, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
-                "Android memory \(memory ?? Home.usualMemory()) MB\(memory == nil ? " (automatic)" : ""), \(height)p, sharper picture \(stage.screen.sharper ? "on" : "off")"]
+                "Android memory \(memory ?? Home.usualMemory()) MB\(memory == nil ? " (automatic)" : ""), \(height)p, sharper picture \(stage.screen.sharper ? "on" : "off"), clips \(clips ? "on" : "off")"]
     }
     @objc private func saveReport() {
         lock(false)
@@ -537,6 +570,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleAuto) { item.state = autoLock ? .on : .off }
         if item.action == #selector(toggleMicrophone) { item.state = microphone ? .on : .off }
+        if item.action == #selector(toggleClips) { item.state = clips ? .on : .off }
+        if item.action == #selector(saveClip) { return clips && ready }
         if item.action == #selector(toggleSpeed) { item.state = speedTimer == nil ? .off : .on }
         if item.action == #selector(toggleChecks) { item.state = checksUpdates ? .on : .off }
         if item.action == #selector(toggleSharper) { item.state = stage.screen.sharper ? .on : .off; return ScreenView.canSharpen }

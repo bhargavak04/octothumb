@@ -56,6 +56,7 @@ Esc closes most menus. If a menu isn't noticed, press `` ` ``, or make its key a
 
 - **Memory** (Android > Memory): how much of the Mac's memory Android gets, up to half. Automatic is 4 GB, or 3 GB on Macs with less than 16. A new amount needs a restart, and the app offers one.
   Android uses about 4 GB on top of this, so choose less if the whole Mac gets slow.
+- **Clips** (Clips > Keep the Last 30 Seconds): when something good happens, press B while playing, or choose Clips > Save Clip. The last 30 seconds are saved with the game's sound as a video in Movies > Octothumb. Other players' voices in the game are in it, but not your microphone or other Mac sounds. It is off at first. If your keymap uses B, use the menu.
 - **Resolution** (Android > Resolution): 720p, 900p (usual) or 1080p. 1080p is sharper; 720p is less work for the Mac. Your keys stay where they are, and in Free Fire the aim keeps its speed. A change needs a restart, and the app offers one.
 - **Sharper Picture** (Window > Sharper Picture): enlarges the game with Apple's MetalFX. It looks a little crisper and adds about 4 ms of delay on an M4. It is off at first, and does nothing when the window is smaller than the game's picture.
 - **Show Speed** (⌘I): pictures a second, how long a picture takes from Android to your screen, and the longest gap in the last two seconds. 60 fps means gaps of 17 ms; a gap over about 50 ms is a stutter you can feel. It says "still picture" when nothing moves.
